@@ -1,0 +1,37 @@
+# Fitxers temporals
+*.tmp
+*.temp
+*.bak
+*~
+.#*
+
+# Fitxers de sistema
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+
+# Entorns virtuals
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Secrets i configuració local
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# Fitxers generats
+dist/
+build/
