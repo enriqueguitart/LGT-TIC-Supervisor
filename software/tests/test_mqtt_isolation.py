@@ -12,6 +12,8 @@ from lgt_tic_supervisor.publishers import mqtt as publisher
 
 
 supervisor = import_module("lgt_tic_supervisor.main")
+cataleg = import_module("lgt_tic_supervisor.core.services")
+motor = import_module("lgt_tic_supervisor.core.supervisor")
 
 TOPIC_BASE = "lagaliatic/dev/supervisio"
 CLIENT_ID = "lgt-tic-supervisor-dev"
@@ -102,13 +104,13 @@ def test_cicle_complet(monkeypatch, client_mqtt):
         avaluador = Mock(return_value=avaluacio)
 
         monkeypatch.setattr(
-            supervisor,
+            cataleg,
             f"recollir_{nom_funcio}",
             collector,
         )
 
         monkeypatch.setattr(
-            supervisor,
+            cataleg,
             f"avaluar_{nom_funcio}",
             avaluador,
         )
@@ -120,7 +122,7 @@ def test_cicle_complet(monkeypatch, client_mqtt):
         discovery = Mock()
 
         monkeypatch.setattr(
-            supervisor,
+            supervisor if nom == "supervisor" else cataleg,
             f"publicar_discovery_{nom.replace('-', '_')}",
             discovery,
         )
@@ -238,7 +240,7 @@ def test_configuracio_no_autoritzada(
     collector = Mock()
 
     monkeypatch.setattr(
-        supervisor,
+        cataleg,
         "recollir_proxmox",
         collector,
     )

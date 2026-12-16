@@ -8,6 +8,8 @@ import pytest
 
 
 supervisor = import_module("lgt_tic_supervisor.main")
+cataleg = import_module("lgt_tic_supervisor.core.services")
+motor = import_module("lgt_tic_supervisor.core.supervisor")
 
 TOPIC_BASE = "lagaliatic/dev/supervisio"
 
@@ -71,13 +73,13 @@ def entorn_simulat(monkeypatch):
         avaluadors[servei] = Mock(return_value=avaluacio)
 
         monkeypatch.setattr(
-            supervisor,
+            cataleg,
             f"recollir_{nom}",
             collectors[servei],
         )
 
         monkeypatch.setattr(
-            supervisor,
+            cataleg,
             f"avaluar_{nom}",
             avaluadors[servei],
         )
@@ -87,7 +89,7 @@ def entorn_simulat(monkeypatch):
         discoveries[servei] = Mock()
 
         monkeypatch.setattr(
-            supervisor,
+            supervisor if servei == "supervisor" else cataleg,
             f"publicar_discovery_{servei.replace('-', '_')}",
             discoveries[servei],
         )
@@ -96,13 +98,13 @@ def entorn_simulat(monkeypatch):
     publicar_global = Mock()
 
     monkeypatch.setattr(
-        supervisor,
+        motor,
         "publicar_mqtt",
         publicar_servei,
     )
 
     monkeypatch.setattr(
-        supervisor,
+        motor,
         "publicar",
         publicar_global,
     )
