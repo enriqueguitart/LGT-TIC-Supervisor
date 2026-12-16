@@ -1,0 +1,42 @@
+servei:
+  id: proxmox
+  nom: Proxmox
+
+metriques:
+  estat:
+    enabled: true
+
+  cpu:
+    enabled: true
+    unitat: "%"
+    avis: 80
+    critic: 95
+
+  memoria:
+    enabled: true
+    unitat: "%"
+    avis: 80
+    critic: 95
+
+  temperatura:
+    enabled: true
+    unitat: "°C"
+    avis: 70
+    critic: 85
+
+  disc:
+    enabled: true
+    unitat: "%"
+    avis: 80
+    critic: 90
+
+  uptime:
+    enabled: true
+
+  vm_ct:
+    enabled: true
+
+administracio:
+  enabled: true
+  url: "https://192.168.10.100:8006"
+

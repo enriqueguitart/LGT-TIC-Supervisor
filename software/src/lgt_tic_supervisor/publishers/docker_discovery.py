@@ -1,0 +1,108 @@
+from lgt_tic_supervisor.publishers.mqtt import publicar
+
+
+STATE_TOPIC = "homenetwork/supervisio/docker/estat"
+
+DEVICE = {
+    "identifiers": ["homenetwork_docker"],
+    "name": "HomeNetwork - Docker",
+    "manufacturer": "HomeNetwork",
+    "model": "Docker Engine",
+}
+
+
+def publicar_discovery_docker():
+    """Publica MQTT Discovery de Docker per Home Assistant."""
+
+    sensors = {
+        "estat": {
+            "name": "Estat",
+            "value_template": "{{ value_json.estat }}",
+            "icon": "mdi:docker",
+        },
+
+        "cpu": {
+            "name": "CPU",
+            "value_template":
+                "{{ value_json.dades.recursos.cpu_pct }}",
+            "json_attributes_template":
+                "{{ {'estat': value_json.metriques.recursos.cpu.estat} | tojson }}",
+            "unit_of_measurement": "%",
+            "state_class": "measurement",
+            "icon": "mdi:cpu-64-bit",
+        },
+
+        "memoria": {
+            "name": "Memòria",
+            "value_template":
+                "{{ value_json.dades.recursos.memoria_pct }}",
+            "json_attributes_template":
+                "{{ {'estat': value_json.metriques.recursos.memoria.estat} | tojson }}",
+            "unit_of_measurement": "%",
+            "state_class": "measurement",
+            "icon": "mdi:memory",
+        },
+
+        "memoria_usada": {
+            "name": "Memòria usada",
+            "value_template":
+                "{{ value_json.dades.recursos.memoria_usada_bytes }}",
+            "unit_of_measurement": "B",
+            "device_class": "data_size",
+            "state_class": "measurement",
+            "icon": "mdi:memory",
+        },
+
+        "memoria_total": {
+            "name": "Memòria total",
+            "value_template":
+                "{{ value_json.dades.recursos.memoria_total_bytes }}",
+            "unit_of_measurement": "B",
+            "device_class": "data_size",
+            "state_class": "measurement",
+            "icon": "mdi:memory",
+        },
+
+        "contenidors": {
+            "name": "Contenidors",
+            "value_template":
+                "{{ value_json.dades.docker.contenidors }}",
+            "state_class": "measurement",
+            "icon": "mdi:docker",
+        },
+
+        "incidencies": {
+            "name": "Incidències",
+            "value_template":
+                "{{ value_json.incidencies | count }}",
+            "json_attributes_template":
+                "{{ {'estat': value_json.estat} | tojson }}",
+            "icon": "mdi:alert-circle-outline",
+        },
+    }
+
+    for sensor_id, sensor in sensors.items():
+
+        payload = {
+            **sensor,
+
+            "unique_id":
+                f"homenetwork_docker_{sensor_id}",
+
+            "state_topic":
+                STATE_TOPIC,
+
+            "json_attributes_topic":
+                STATE_TOPIC,
+
+            "device":
+                DEVICE,
+        }
+
+        topic = (
+            "homeassistant/sensor/"
+            f"homenetwork_docker_{sensor_id}/config"
+        )
+
+        publicar(topic, payload)
+

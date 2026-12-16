@@ -1,0 +1,79 @@
+"""Configuració MQTT del Supervisor LagaliaTIC."""
+
+import os
+
+
+DEV_TOPIC_BASE = "lagaliatic/dev/supervisio"
+DEV_CLIENT_ID = "lgt-tic-supervisor-dev"
+
+
+def obtenir_topic_base() -> str:
+    """Retorna i valida el topic base de desenvolupament."""
+
+    topic_base = (
+        os.getenv(
+            "MQTT_TOPIC_BASE",
+            DEV_TOPIC_BASE,
+        )
+        .strip()
+        .rstrip("/")
+    )
+
+    if topic_base != DEV_TOPIC_BASE:
+        raise RuntimeError(f"Topic base MQTT no autoritzat: {topic_base}")
+
+    return topic_base
+
+
+def obtenir_client_id() -> str:
+    """Retorna i valida l'identificador MQTT."""
+
+    client_id = os.getenv(
+        "MQTT_CLIENT_ID",
+        DEV_CLIENT_ID,
+    ).strip()
+
+    if client_id != DEV_CLIENT_ID:
+        raise RuntimeError(f"Client ID MQTT no autoritzat: {client_id}")
+
+    return client_id
+
+
+def discovery_habilitat() -> bool:
+    """Comprova si es permet publicar MQTT Discovery."""
+
+    valor = (
+        os.getenv(
+            "MQTT_DISCOVERY_ENABLED",
+            "false",
+        )
+        .strip()
+        .lower()
+    )
+
+    if valor not in ("true", "false"):
+        raise RuntimeError("Valor MQTT_DISCOVERY_ENABLED no vàlid")
+
+    if valor == "true":
+        raise RuntimeError("MQTT Discovery bloquejat durant la migració")
+
+    return False
+
+
+def construir_topic(sufix: str) -> str:
+    """Construeix un topic de publicació del Supervisor."""
+
+    return f"{obtenir_topic_base()}/{sufix.lstrip('/')}"
+
+
+def validar_topic_publicacio(topic: str) -> None:
+    """Impedeix publicacions fora de l'entorn de desenvolupament."""
+
+    prefix = f"{obtenir_topic_base()}/"
+
+    if (
+        not topic.startswith(prefix)
+        or not topic[len(prefix) :]
+        or any(caracter in topic for caracter in ("#", "+", "\x00"))
+    ):
+        raise RuntimeError(f"Publicació MQTT no autoritzada: {topic}")

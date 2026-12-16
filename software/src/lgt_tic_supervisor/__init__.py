@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from lgt-tic-supervisor!")
+"""Supervisor de la infraestructura i els serveis TIC de Lagalia."""

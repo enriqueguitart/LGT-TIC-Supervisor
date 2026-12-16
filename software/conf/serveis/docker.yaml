@@ -1,0 +1,21 @@
+metriques:
+
+  cpu:
+    enabled: true
+    avis: 80
+    critic: 95
+
+  memoria:
+    enabled: true
+    avis: 80
+    critic: 90
+
+  contenidors:
+    enabled: true
+
+  health:
+    enabled: true
+
+  reinicis:
+    enabled: true
+

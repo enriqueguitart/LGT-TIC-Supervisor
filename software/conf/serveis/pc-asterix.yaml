@@ -1,0 +1,37 @@
+servei: pc-asterix
+
+host: asterix
+usuari: enric
+
+temperatura:
+  enabled: true
+
+  cpu:
+    enabled: true
+    warning: 80
+    critical: 100
+
+  nvme:
+    enabled: true
+    warning: 60
+    critical: 70
+
+  acpi:
+    enabled: true
+    warning: 50
+    critical: 60
+
+kopia:
+  enabled: true
+
+  freshness:
+    warning_hours: 6
+    critical_hours: 8
+
+
+eines:
+  enabled: true
+
+  freshness:
+    warning_hours: 30
+    critical_hours: 48

@@ -1,0 +1,18 @@
+servei: vpn
+
+metriques:
+  headscale:
+    enabled: true
+
+  nodes:
+    enabled: true
+
+    # Si no hi ha nodes actius, la VPN es considera crítica.
+    minim_actius: 1
+
+  latencia:
+    enabled: true
+
+    avis_ms: 100
+    critic_ms: 250
+

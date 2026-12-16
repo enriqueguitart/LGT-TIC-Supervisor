@@ -1,0 +1,29 @@
+servei:
+  id: zfs
+  nom: ZFS
+
+metriques:
+  estat:
+    enabled: true
+
+  capacitat:
+    enabled: true
+    unitat: "%"
+    avis: 80
+    critic: 90
+
+  errors:
+    enabled: true
+
+  scrub:
+    enabled: true
+
+  vdevs:
+    enabled: true
+
+  datasets:
+    enabled: true
+
+administracio:
+  enabled: true
+
