@@ -24,6 +24,9 @@ from lgt_tic_supervisor.publishers.mqtt import (
     publicar_mqtt,
 )
 
+from lgt_tic_supervisor.configuration.loader import (
+    ErrorConfiguracio,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,19 +49,105 @@ def executar_servei(
     servei: Servei,
     config: Configuracio,
 ) -> str:
-    """Executa l'adquisició, avaluació i publicació."""
+    """Executa les fases de supervisió d'un servei."""
 
-    dades = servei.collector()
+    # Fase 1: adquisició.
 
-    avaluacio = servei.avaluador(dades, config)
+    try:
+        dades = servei.collector()
 
-    constructor = servei.constructor_payload or construir_payload
+    except ErrorConfiguracio:
+        logger.exception(
+            "%s: error de configuració de l'adquisició",
+            servei.nom,
+        )
 
-    payload = constructor(dades, avaluacio)
+        return "vermell"
 
-    publicar_mqtt(servei.id, payload)
+    except Exception:
+        logger.exception(
+            "%s: error d'adquisició",
+            servei.nom,
+        )
 
-    return avaluacio["estat"]
+        return "vermell"
+
+    # Fase 2: avaluació.
+
+    try:
+        avaluacio = servei.avaluador(dades, config)
+
+        estat = avaluacio["estat"]
+
+        if estat not in ("verd", "groc", "vermell"):
+            raise ValueError("Estat d'avaluació no vàlid")
+
+    except Exception:
+        logger.exception(
+            "%s: error d'avaluació",
+            servei.nom,
+        )
+
+        return "vermell"
+
+    # Fase 3: construcció del payload.
+
+    try:
+        constructor = servei.constructor_payload or construir_payload
+
+        payload = constructor(dades, avaluacio)
+
+    except Exception:
+        logger.exception(
+            "%s: error de construcció del payload",
+            servei.nom,
+        )
+
+        return estat
+
+    # Fase 4: publicació.
+
+    try:
+        publicar_mqtt(servei.id, payload)
+
+    except Exception:
+        logger.exception(
+            "%s: error de publicació MQTT",
+            servei.nom,
+        )
+
+        return estat
+
+    logger.info(
+        "%s publicat: %s",
+        servei.nom,
+        estat,
+    )
+
+    return estat
+
+
+def publicar_global(
+    sufix: str,
+    payload: Payload,
+) -> bool:
+    """Publica informació global sense interrompre la supervisió."""
+
+    try:
+        publicar(
+            construir_topic(sufix),
+            payload,
+        )
+
+    except Exception:
+        logger.exception(
+            "Error de publicació MQTT global: %s",
+            sufix,
+        )
+
+        return False
+
+    return True
 
 
 def executar_cicle(
@@ -71,6 +160,16 @@ def executar_cicle(
     estats: list[str] = []
 
     for servei in serveis:
+        if servei.id not in configuracions:
+            estats.append("vermell")
+
+            logger.error(
+                "%s: supervisió no disponible per error de configuració",
+                servei.nom,
+            )
+
+            continue
+
         try:
             estat = executar_servei(
                 servei,
@@ -78,12 +177,6 @@ def executar_cicle(
             )
 
             estats.append(estat)
-
-            logger.info(
-                "%s publicat: %s",
-                servei.nom,
-                estat,
-            )
 
         except Exception:
             estats.append("vermell")
@@ -95,8 +188,8 @@ def executar_cicle(
 
     estat_global = calcular_estat_global(estats)
 
-    publicar(
-        construir_topic("estat"),
+    publicar_global(
+        "estat",
         {
             "estat": estat_global,
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -105,8 +198,8 @@ def executar_cicle(
 
     uptime_s = int(time.monotonic() - inici)
 
-    publicar(
-        construir_topic("uptime"),
+    publicar_global(
+        "uptime",
         {
             "uptime_s": uptime_s,
         },

@@ -77,6 +77,7 @@ def client_mqtt(monkeypatch):
 
 
 def test_cicle_complet(monkeypatch, client_mqtt):
+    monkeypatch.setenv("SUPERVISOR_INTERVAL", "30")
     constructor, client = client_mqtt
 
     collectors = []
@@ -199,7 +200,7 @@ def test_cicle_complet(monkeypatch, client_mqtt):
     assert client.disconnect.call_count == 8
     assert client.loop_stop.call_count == 8
 
-    espera.assert_called_once_with(supervisor.INTERVAL)
+    espera.assert_called_once_with(30)
 
 
 @pytest.mark.parametrize(

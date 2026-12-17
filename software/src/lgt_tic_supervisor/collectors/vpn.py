@@ -1,8 +1,14 @@
 """Collector de supervisió de la VPN Headscale."""
 
 import json
-import os
 import urllib.request
+
+from lgt_tic_supervisor.configuration.connections import (
+    obtenir_headscale,
+)
+
+
+HTTP_TIMEOUT = 5
 
 
 def _api(url, api_key, path):
@@ -13,31 +19,39 @@ def _api(url, api_key, path):
         },
     )
 
-    with urllib.request.urlopen(request, timeout=5) as response:
+    with urllib.request.urlopen(
+        request,
+        timeout=HTTP_TIMEOUT,
+    ) as response:
         return json.load(response)
 
 
 def _health(url):
     with urllib.request.urlopen(
         f"{url}/health",
-        timeout=5,
+        timeout=HTTP_TIMEOUT,
     ) as response:
         return json.load(response)
 
 
 def recollir_vpn():
-    url = os.getenv("HEADSCALE_URL", "").strip().rstrip("/")
-    api_key = os.getenv("HEADSCALE_API_KEY", "").strip()
+    """Recull les dades de supervisió de Headscale."""
 
-    if not url:
-        raise RuntimeError("Variable HEADSCALE_URL no configurada")
+    config = obtenir_headscale()
 
-    if not api_key:
-        raise RuntimeError("Variable HEADSCALE_API_KEY no configurada")
+    health = _health(config.url)
 
-    health = _health(url)
-    version = _api(url, api_key, "/version")
-    nodes_data = _api(url, api_key, "/api/v1/node")
+    version = _api(
+        config.url,
+        config.api_key,
+        "/version",
+    )
+
+    nodes_data = _api(
+        config.url,
+        config.api_key,
+        "/api/v1/node",
+    )
 
     nodes = nodes_data.get("nodes", [])
 

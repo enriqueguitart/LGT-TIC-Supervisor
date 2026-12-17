@@ -1,50 +1,61 @@
-from pathlib import Path
+"""Adquisició remota de la temperatura de Proxmox."""
+
+import logging
+
+from lgt_tic_supervisor.acquisition.ssh import (
+    ErrorSSH,
+    executar_ssh,
+)
+
+from lgt_tic_supervisor.configuration.connections import (
+    obtenir_proxmox_ssh,
+)
+
+from lgt_tic_supervisor.configuration.loader import (
+    ErrorConfiguracio,
+)
 
 
-HWMON_PATH = Path("/sys/class/hwmon")
+logger = logging.getLogger(__name__)
 
 
-def recollir_temperatura():
-    """
-    Retorna la temperatura del package de la CPU en °C.
+COMANDA_TEMPERATURA = """
+for hwmon in /sys/class/hwmon/hwmon*; do
+    [ -r "$hwmon/name" ] || continue
+    [ "$(cat "$hwmon/name")" = "coretemp" ] || continue
 
-    Busca dinàmicament el dispositiu hwmon anomenat 'coretemp'
-    i el sensor etiquetat 'Package id 0'.
-    """
+    for label in "$hwmon"/temp*_label; do
+        [ -r "$label" ] || continue
+        [ "$(cat "$label")" = "Package id 0" ] || continue
 
-    for hwmon in HWMON_PATH.glob("hwmon*"):
-        name_file = hwmon / "name"
+        input="${label%_label}_input"
 
-        if not name_file.exists():
-            continue
+        [ -r "$input" ] || continue
 
-        try:
-            name = name_file.read_text().strip()
-        except OSError:
-            continue
+        cat "$input"
+        exit $?
+    done
+done
 
-        if name != "coretemp":
-            continue
+exit 0
+"""
 
-        for label_file in hwmon.glob("temp*_label"):
-            try:
-                label = label_file.read_text().strip()
-            except OSError:
-                continue
 
-            if label != "Package id 0":
-                continue
+def recollir_temperatura() -> float | None:
+    """Retorna la temperatura remota de la CPU en °C."""
 
-            input_file = label_file.with_name(
-                label_file.name.replace("_label", "_input")
-            )
+    try:
+        sortida = executar_ssh(
+            config=obtenir_proxmox_ssh(),
+            comanda=COMANDA_TEMPERATURA,
+        ).strip()
 
-            try:
-                value = int(input_file.read_text().strip())
-            except (OSError, ValueError):
-                return None
+        if not sortida:
+            logger.warning("Sensor de temperatura Proxmox no disponible")
+            return None
 
-            return value / 1000.0
+        return int(sortida) / 1000.0
 
-    return None
-
+    except (ErrorConfiguracio, ErrorSSH, ValueError):
+        logger.warning("No s'ha pogut obtenir la temperatura de Proxmox")
+        return None

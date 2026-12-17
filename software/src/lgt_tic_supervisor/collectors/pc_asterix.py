@@ -1,28 +1,25 @@
+"""Adquisició de dades de supervisió del PC Asterix."""
+
 import json
-import subprocess
+import shlex
+
+from lgt_tic_supervisor.acquisition.ssh import (
+    executar_ssh,
+)
+
+from lgt_tic_supervisor.configuration.connections import (
+    obtenir_pc_asterix_ssh,
+    obtenir_pc_asterix_eines_path,
+)
 
 
-SSH_KEY = "/root/.ssh/id_ed25519_asterix"
-REMOTE_USER = "enric"
-REMOTE_HOST = "192.168.10.20"
+def executar_remot(comanda: str) -> str:
+    """Executa una comanda al PC Asterix."""
 
-
-def executar_remot(comanda):
-    resultat = subprocess.run(
-        [
-            "ssh",
-            "-i",
-            SSH_KEY,
-            f"{REMOTE_USER}@{REMOTE_HOST}",
-            comanda,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=True,
-    )
-
-    return resultat.stdout.strip()
+    return executar_ssh(
+        config=obtenir_pc_asterix_ssh(),
+        comanda=comanda,
+    ).strip()
 
 
 def recollir_temperatures():
@@ -31,9 +28,7 @@ def recollir_temperatures():
 
 
 def recollir_kopia():
-    snapshots = json.loads(
-        executar_remot("kopia snapshot list --json")
-    )
+    snapshots = json.loads(executar_remot("kopia snapshot list --json"))
 
     return {
         "versio": executar_remot("kopia --version"),
@@ -43,11 +38,14 @@ def recollir_kopia():
 
 def recollir_eines():
     try:
-        dades = json.loads(
-            executar_remot(
-                'cat "$HOME/Projectes/LagaliaTIC/lleida/Eines/estat.json"'
-            )
-        )
+        path = obtenir_pc_asterix_eines_path()
+
+        if path.startswith("~/"):
+            comanda = 'cat -- "$HOME"/' + shlex.quote(path[2:])
+        else:
+            comanda = f"cat -- {shlex.quote(path)}"
+
+        dades = json.loads(executar_remot(comanda))
 
         if not isinstance(dades, dict):
             raise ValueError("Format JSON incorrecte")
@@ -76,4 +74,3 @@ def recollir_pc():
         "kopia": recollir_kopia(),
         "eines": recollir_eines(),
     }
-

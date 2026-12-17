@@ -1,5 +1,7 @@
 """Proves unitàries del nucli del Supervisor LagaliaTIC."""
 
+import pytest
+
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -13,6 +15,16 @@ from lgt_tic_supervisor.core.services import (
 from lgt_tic_supervisor.core.supervisor import (
     construir_payload,
     executar_servei,
+)
+
+from lgt_tic_supervisor.configuration.loader import (
+    ErrorConfiguracio,
+)
+
+from lgt_tic_supervisor.core.supervisor import (
+    construir_payload,
+    executar_servei,
+    publicar_global,
 )
 
 
@@ -184,3 +196,180 @@ def test_executar_servei_payload_propi(monkeypatch):
         "prova",
         payload,
     )
+
+
+@pytest.fixture
+def servei_simulat(monkeypatch):
+    collector = Mock(return_value={"valor": 42})
+
+    avaluador = Mock(
+        return_value={
+            "estat": "verd",
+            "incidencies": [],
+            "metriques": {},
+        }
+    )
+
+    constructor = Mock(return_value={"estat": "verd"})
+
+    publicar = Mock()
+
+    monkeypatch.setattr(
+        "lgt_tic_supervisor.core.supervisor.publicar_mqtt",
+        publicar,
+    )
+
+    servei = Servei(
+        id="prova",
+        nom="Servei de prova",
+        fitxer_config="prova.yaml",
+        collector=collector,
+        avaluador=avaluador,
+        discovery=Mock(),
+        constructor_payload=constructor,
+    )
+
+    return servei, publicar
+
+
+@pytest.mark.parametrize(
+    "error",
+    (
+        ErrorConfiguracio("Configuració incorrecta"),
+        RuntimeError("Adquisició incorrecta"),
+    ),
+)
+def test_executar_servei_error_adquisicio(
+    servei_simulat,
+    error,
+):
+    servei, publicar = servei_simulat
+
+    servei.collector.side_effect = error
+
+    assert executar_servei(servei, {}) == "vermell"
+
+    servei.avaluador.assert_not_called()
+    servei.constructor_payload.assert_not_called()
+    publicar.assert_not_called()
+
+
+def test_executar_servei_error_avaluacio(
+    servei_simulat,
+):
+    servei, publicar = servei_simulat
+
+    servei.avaluador.side_effect = ValueError("Error simulat")
+
+    assert executar_servei(servei, {}) == "vermell"
+
+    servei.constructor_payload.assert_not_called()
+    publicar.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "avaluacio",
+    (
+        {},
+        {"estat": None},
+        {"estat": "desconegut"},
+    ),
+)
+def test_executar_servei_estat_invalid(
+    servei_simulat,
+    avaluacio,
+):
+    servei, publicar = servei_simulat
+
+    servei.avaluador.return_value = avaluacio
+
+    assert executar_servei(servei, {}) == "vermell"
+
+    servei.constructor_payload.assert_not_called()
+    publicar.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "estat",
+    ("verd", "groc", "vermell"),
+)
+def test_executar_servei_error_payload(
+    servei_simulat,
+    estat,
+):
+    servei, publicar = servei_simulat
+
+    servei.avaluador.return_value["estat"] = estat
+
+    servei.constructor_payload.side_effect = RuntimeError("Error simulat")
+
+    assert executar_servei(servei, {}) == estat
+
+    publicar.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "estat",
+    ("verd", "groc", "vermell"),
+)
+def test_executar_servei_error_publicacio(
+    servei_simulat,
+    estat,
+):
+    servei, publicar = servei_simulat
+
+    servei.avaluador.return_value["estat"] = estat
+    servei.constructor_payload.return_value["estat"] = estat
+
+    publicar.side_effect = RuntimeError("Broker no disponible")
+
+    assert executar_servei(servei, {}) == estat
+
+    publicar.assert_called_once()
+
+
+def test_publicacio_global_correcta(monkeypatch):
+    monkeypatch.setenv(
+        "MQTT_TOPIC_BASE",
+        "lagaliatic/dev/supervisio",
+    )
+
+    publicar = Mock()
+
+    monkeypatch.setattr(
+        "lgt_tic_supervisor.core.supervisor.publicar",
+        publicar,
+    )
+
+    payload = {"estat": "verd"}
+
+    assert publicar_global("estat", payload) is True
+
+    publicar.assert_called_once_with(
+        "lagaliatic/dev/supervisio/estat",
+        payload,
+    )
+
+
+def test_publicacio_global_error(monkeypatch):
+    monkeypatch.setenv(
+        "MQTT_TOPIC_BASE",
+        "lagaliatic/dev/supervisio",
+    )
+
+    publicar = Mock(side_effect=RuntimeError("Broker no disponible"))
+
+    monkeypatch.setattr(
+        "lgt_tic_supervisor.core.supervisor.publicar",
+        publicar,
+    )
+
+    assert (
+        publicar_global(
+            "estat",
+            {"estat": "verd"},
+        )
+        is False
+    )
+
+    publicar.assert_called_once()

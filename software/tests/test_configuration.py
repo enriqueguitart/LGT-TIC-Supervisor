@@ -15,8 +15,9 @@ from lgt_tic_supervisor.configuration.environment import (
     carregar_entorn,
 )
 
-from lgt_tic_supervisor.main import carregar_config
-
+from lgt_tic_supervisor.configuration.loader import (
+    carregar_config,
+)
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 
@@ -146,3 +147,45 @@ def test_configuracio_servei(servei):
 
     assert isinstance(config, dict)
     assert config
+
+
+def test_entorn_explicit_inexistent_avisa(
+    monkeypatch,
+    tmp_path,
+    caplog,
+):
+    env_file = tmp_path / ".env.inexistent"
+
+    monkeypatch.setenv(
+        "LGT_TIC_SUPERVISOR_ENV_FILE",
+        str(env_file),
+    )
+
+    assert carregar_entorn() == env_file
+
+    assert "Fitxer d'entorn configurat no disponible" in caplog.text
+
+
+def test_entorn_per_defecte_inexistent(
+    monkeypatch,
+    tmp_path,
+    caplog,
+):
+    from lgt_tic_supervisor.configuration import environment
+
+    env_file = tmp_path / ".env"
+
+    monkeypatch.delenv(
+        "LGT_TIC_SUPERVISOR_ENV_FILE",
+        raising=False,
+    )
+
+    monkeypatch.setattr(
+        environment,
+        "DEFAULT_ENV_FILE",
+        env_file,
+    )
+
+    assert carregar_entorn() == env_file
+
+    assert "Fitxer d'entorn configurat no disponible" not in caplog.text

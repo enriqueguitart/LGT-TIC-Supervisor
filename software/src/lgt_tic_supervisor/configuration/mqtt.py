@@ -77,3 +77,39 @@ def validar_topic_publicacio(topic: str) -> None:
         or any(caracter in topic for caracter in ("#", "+", "\x00"))
     ):
         raise RuntimeError(f"Publicació MQTT no autoritzada: {topic}")
+
+
+DEFAULT_TOPIC_DOCKER = "homenetwork/recollida/docker"
+DEFAULT_TOPIC_RRE = "homenetwork/recollida/rre"
+
+
+def _obtenir_topic_adquisicio(
+    variable: str,
+    defecte: str,
+) -> str:
+    """Obté i valida un topic MQTT d'adquisició."""
+
+    topic = os.getenv(variable, defecte).strip()
+
+    if not topic or any(c in topic for c in ("#", "+", "\x00")):
+        raise ValueError(f"Topic MQTT no vàlid: {variable}")
+
+    return topic
+
+
+def obtenir_topic_docker() -> str:
+    """Retorna el topic d'adquisició de Docker."""
+
+    return _obtenir_topic_adquisicio(
+        "MQTT_SOURCE_TOPIC_DOCKER",
+        DEFAULT_TOPIC_DOCKER,
+    )
+
+
+def obtenir_topic_rre() -> str:
+    """Retorna el topic d'adquisició de RRE."""
+
+    return _obtenir_topic_adquisicio(
+        "MQTT_SOURCE_TOPIC_RRE",
+        DEFAULT_TOPIC_RRE,
+    )

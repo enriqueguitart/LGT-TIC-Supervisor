@@ -1,20 +1,40 @@
-from lgt_tic_supervisor.collectors.temperatura import recollir_temperatura
-import os
+"""Adquisició de dades de supervisió de Proxmox."""
+
+import logging
 
 from proxmoxer import ProxmoxAPI
 
+from lgt_tic_supervisor.collectors.temperatura import (
+    recollir_temperatura,
+)
 
+from lgt_tic_supervisor.configuration.connections import (
+    obtenir_proxmox,
+)
+
+from lgt_tic_supervisor.configuration.connections import (
+    obtenir_proxmox_node_ssh,
+)
+
+from lgt_tic_supervisor.configuration.loader import (
+    ErrorConfiguracio,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def connectar_proxmox():
-    """Crea la connexió amb l'API de Proxmox."""
+    """Estableix la connexió amb l'API de Proxmox."""
+
+    config = obtenir_proxmox()
 
     return ProxmoxAPI(
-        os.getenv("PROXMOX_HOST"),
-        user=os.getenv("PROXMOX_USER"),
-        token_name=os.getenv("PROXMOX_TOKEN_ID"),
-        token_value=os.getenv("PROXMOX_TOKEN_SECRET"),
-        verify_ssl=False,
+        config.host,
+        port=config.port,
+        user=config.usuari,
+        token_name=config.token_id,
+        token_value=config.token_secret,
+        verify_ssl=config.verify_ssl,
     )
 
 
@@ -28,71 +48,18 @@ def calcular_memoria_pct(mem, maxmem):
     return min(pct, 100.0)
 
 
-def calcular_memoria_guest_pct(vm):
-    """Calcula l'ús real de memòria d'una VM mitjançant el Guest Agent."""
-
-    try:
-        import time
-
-        exec_result = vm.agent("exec").post(
-            command="awk '/MemTotal:|MemAvailable:/{print}' /proc/meminfo"
-        )
-
-        pid = exec_result["pid"]
-
-        resultat = None
-
-        for _ in range(20):
-            estat = vm.agent("exec-status").get(pid=pid)
-
-            if estat.get("exited"):
-                resultat = estat
-                break
-
-            time.sleep(0.1)
-
-        if not resultat or resultat.get("exitcode") != 0:
-            return None
-
-        dades = {}
-
-        for linia in resultat.get("out-data", "").splitlines():
-            parts = linia.split()
-
-            if len(parts) >= 2:
-                dades[parts[0].rstrip(":")] = int(parts[1]) * 1024
-
-        mem_total = dades.get("MemTotal")
-        mem_available = dades.get("MemAvailable")
-
-        if not mem_total or mem_available is None:
-            return None
-
-        mem_used = mem_total - mem_available
-
-        return calcular_memoria_pct(
-            mem_used,
-            mem_total,
-        )
-
-    except Exception:
-        return None
-
-
 def recollir_memoria_vm(proxmox, node_name, vm):
-    """Obté la memòria de la VM prioritzant el Guest Agent."""
+    """Obté la memòria informada per Proxmox.
+
+    Aquesta mètrica és informativa i no representa
+    necessàriament la memòria utilitzada internament
+    pel sistema operatiu convidat.
+    """
 
     if vm.get("status") != "running":
-        return 0
+        return 0.0
 
-    qemu_vm = proxmox.nodes(node_name).qemu(vm["vmid"])
-
-    memoria_guest = calcular_memoria_guest_pct(qemu_vm)
-
-    if memoria_guest is not None:
-        return memoria_guest
-
-    current = qemu_vm.status.current.get()
+    current = proxmox.nodes(node_name).qemu(vm["vmid"]).status.current.get()
 
     return calcular_memoria_pct(
         current.get("mem", 0),
@@ -100,13 +67,29 @@ def recollir_memoria_vm(proxmox, node_name, vm):
     )
 
 
+def recollir_temperatura_node(
+    node_name: str,
+) -> float | None:
+    """Recull la temperatura del node associat a SSH."""
+
+    try:
+        node_ssh = obtenir_proxmox_node_ssh()
+
+    except ErrorConfiguracio:
+        logger.warning("Node Proxmox SSH no configurat")
+        return None
+
+    if node_name != node_ssh:
+        return None
+
+    return recollir_temperatura()
+
+
 def recollir_proxmox():
     """Recull l'estat de Proxmox i retorna dades estructurades."""
     proxmox = connectar_proxmox()
 
-    resultat = {
-        "nodes": {}
-    }
+    resultat = {"nodes": {}}
 
     for node in proxmox.nodes.get():
         node_name = node["node"]
@@ -115,13 +98,9 @@ def recollir_proxmox():
         mem_used = status.get("memory", {}).get("used", 0)
         mem_total = status.get("memory", {}).get("total", 0)
 
-        memoria_pct = (
-            round((mem_used / mem_total) * 100, 1)
-            if mem_total
-            else 0
-        )
+        memoria_pct = round((mem_used / mem_total) * 100, 1) if mem_total else 0
 
-        temperatura = recollir_temperatura()
+        temperatura = recollir_temperatura_node(node_name)
 
         vms = proxmox.nodes(node_name).qemu.get()
         cts = proxmox.nodes(node_name).lxc.get()
@@ -132,20 +111,19 @@ def recollir_proxmox():
             "memoria_pct": memoria_pct,
             "temperatura": temperatura,
             "uptime_s": status.get("uptime", 0),
-
             "vms": [
                 {
-                "vmid": vm["vmid"],
-                "nom": vm.get("name", ""),
-                "estat": vm.get("status", "unknown"),
-                "memoria_pct": recollir_memoria_vm(
-                    proxmox,
-                    node_name,
-                    vm,
-               ),
-            }
-            for vm in vms
-          ],
+                    "vmid": vm["vmid"],
+                    "nom": vm.get("name", ""),
+                    "estat": vm.get("status", "unknown"),
+                    "memoria_pct": recollir_memoria_vm(
+                        proxmox,
+                        node_name,
+                        vm,
+                    ),
+                }
+                for vm in vms
+            ],
             "cts": [
                 {
                     "vmid": ct["vmid"],
@@ -158,16 +136,13 @@ def recollir_proxmox():
                 }
                 for ct in cts
             ],
-
             "storages": [
                 {
                     "nom": storage["storage"],
                     "active": bool(storage.get("active", 0)),
                     "enabled": bool(storage.get("enabled", 0)),
                     "us_pct": round(
-                        storage.get("used", 0)
-                        / storage.get("total", 1)
-                        * 100,
+                        storage.get("used", 0) / storage.get("total", 1) * 100,
                         1,
                     )
                     if storage.get("total", 0)
@@ -185,4 +160,3 @@ if __name__ == "__main__":
     import pprint
 
     pprint.pp(recollir_proxmox())
-

@@ -37,15 +37,16 @@ def avaluar_proxmox(dades, config):
         if prioritats[nivell] > prioritats[estat_global]:
             estat_global = nivell
 
-        incidencies.append({
-            "nivell": nivell,
-            "missatge": missatge,
-        })
+        incidencies.append(
+            {
+                "nivell": nivell,
+                "missatge": missatge,
+            }
+        )
 
     metriques = config["metriques"]
 
     for node_name, node in dades["nodes"].items():
-
         node_metriques = {}
 
         # ---------------------------------------------------------
@@ -53,11 +54,7 @@ def avaluar_proxmox(dades, config):
         # ---------------------------------------------------------
 
         if metriques["estat"]["enabled"]:
-            estat_node = (
-                "verd"
-                if node["estat"] == "online"
-                else "vermell"
-            )
+            estat_node = "verd" if node["estat"] == "online" else "vermell"
 
             node_metriques["estat"] = {
                 "valor": node["estat"],
@@ -213,31 +210,7 @@ def avaluar_proxmox(dades, config):
                     )
 
                 elif estat == "running":
-                    memoria = vm.get("memoria_pct", 0)
-                    estat_vm = estat_per_llindar(
-                        memoria,
-                        cfg_mem,
-                    )
-
-                    if estat_vm == "vermell":
-                        marcar(
-                            "vermell",
-                            (
-                                f"VM {vm['vmid']} "
-                                f"({vm.get('nom', '')}) "
-                                f"memòria {memoria}%"
-                            ),
-                        )
-
-                    elif estat_vm == "groc":
-                        marcar(
-                            "groc",
-                            (
-                                f"VM {vm['vmid']} "
-                                f"({vm.get('nom', '')}) "
-                                f"memòria {memoria}%"
-                            ),
-                        )
+                    estat_vm = "verd"
 
                 else:
                     # VM aturada deliberadament.
@@ -246,6 +219,8 @@ def avaluar_proxmox(dades, config):
                 vm_metriques[vmid] = {
                     "nom": vm.get("nom", ""),
                     "valor": estat,
+                    # Memòria informada per Proxmox.
+                    # Mètrica informativa, no avaluada.
                     "memoria_pct": vm.get("memoria_pct", 0),
                     "unitat": None,
                     "estat": estat_vm,
@@ -365,4 +340,3 @@ def avaluar_proxmox(dades, config):
         "incidencies": incidencies,
         "metriques": resultats,
     }
-

@@ -5,8 +5,6 @@ import time
 
 from pathlib import Path
 
-import yaml
-
 from lgt_tic_supervisor.configuration.environment import (
     carregar_entorn,
 )
@@ -19,7 +17,6 @@ from lgt_tic_supervisor.configuration.mqtt import (
     obtenir_topic_base,
 )
 
-from lgt_tic_supervisor.core.models import Configuracio
 from lgt_tic_supervisor.core.services import obtenir_serveis
 from lgt_tic_supervisor.core.supervisor import executar_cicle
 
@@ -27,17 +24,53 @@ from lgt_tic_supervisor.publishers.supervisor_discovery import (
     publicar_discovery_supervisor,
 )
 
+from lgt_tic_supervisor.configuration.loader import (
+    carregar_config,
+)
 
-INTERVAL = 60
+from lgt_tic_supervisor.configuration.supervisor import (
+    obtenir_interval,
+)
+
+from lgt_tic_supervisor.configuration.loader import (
+    ErrorConfiguracio,
+    carregar_config,
+)
+
+from lgt_tic_supervisor.core.models import (
+    Configuracio,
+    Servei,
+)
+
 
 logger = logging.getLogger(__name__)
 
 
-def carregar_config(path: Path) -> Configuracio:
-    """Carrega la configuració YAML d'un servei."""
+def carregar_configuracions(
+    serveis: tuple[Servei, ...],
+    serveis_dir: Path,
+) -> dict[str, Configuracio]:
+    """Carrega i valida les configuracions dels serveis."""
 
-    with path.open(encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    if not serveis_dir.is_dir():
+        raise ErrorConfiguracio(f"Directori de serveis no disponible: {serveis_dir}")
+
+    configuracions: dict[str, Configuracio] = {}
+
+    for servei in serveis:
+        try:
+            configuracions[servei.id] = carregar_config(
+                serveis_dir / servei.fitxer_config
+            )
+
+        except ErrorConfiguracio as exc:
+            logger.error(
+                "Configuració incorrecta de %s: %s",
+                servei.nom,
+                exc,
+            )
+
+    return configuracions
 
 
 def main() -> None:
@@ -53,6 +86,13 @@ def main() -> None:
     env_file = carregar_entorn()
 
     logger.info("Fitxer d'entorn: %s", env_file)
+
+    interval = obtenir_interval()
+
+    logger.info(
+        "Interval de supervisió: %s s",
+        interval,
+    )
 
     topic_base = obtenir_topic_base()
     client_id = obtenir_client_id()
@@ -72,14 +112,24 @@ def main() -> None:
 
     serveis = obtenir_serveis()
 
-    configuracions = {
-        servei.id: carregar_config(serveis_dir / servei.fitxer_config)
-        for servei in serveis
-    }
+    configuracions = carregar_configuracions(
+        serveis,
+        serveis_dir,
+    )
 
     logger.info(
-        "Serveis configurats: %s",
+        "Serveis registrats: %s",
         len(serveis),
+    )
+
+    logger.info(
+        "Serveis amb configuració vàlida: %s",
+        len(configuracions),
+    )
+
+    logger.info(
+        "Serveis amb errors de configuració: %s",
+        len(serveis) - len(configuracions),
     )
 
     logger.info("LGT-TIC-Supervisor iniciat")
@@ -100,7 +150,7 @@ def main() -> None:
             inici=inici,
         )
 
-        time.sleep(INTERVAL)
+        time.sleep(interval)
 
 
 if __name__ == "__main__":

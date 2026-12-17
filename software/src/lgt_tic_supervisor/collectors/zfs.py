@@ -1,31 +1,23 @@
+"""Adquisició de dades de supervisió de ZFS."""
+
 import json
-import subprocess
+
+from lgt_tic_supervisor.acquisition.ssh import (
+    executar_ssh,
+)
+
+from lgt_tic_supervisor.configuration.connections import (
+    obtenir_proxmox_ssh,
+)
 
 
-PROXMOX_HOST = "192.168.10.100"
-SSH_KEY = "/root/.ssh/id_ed25519_hn_supervisor"
+def executar_remot(comanda: str) -> str:
+    """Executa una comanda al servidor Proxmox."""
 
-
-def executar_remot(comanda):
-    """Executa una comanda a HN-pve01 mitjançant SSH."""
-    resultat = subprocess.run(
-        [
-            "ssh",
-            "-i",
-            SSH_KEY,
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            f"root@{PROXMOX_HOST}",
-            comanda,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
+    return executar_ssh(
+        config=obtenir_proxmox_ssh(),
+        comanda=comanda,
     )
-
-    return resultat.stdout
 
 
 def recollir_zpool_list():
@@ -51,9 +43,7 @@ def recollir_zpool_list():
                 "total_bytes": total,
                 "usats_bytes": usats,
                 "disponibles_bytes": disponibles,
-                "us_pct": round((usats / total) * 100, 1)
-                if total
-                else 0,
+                "us_pct": round((usats / total) * 100, 1) if total else 0,
             },
             "estat": camps[9],
         }
@@ -63,9 +53,7 @@ def recollir_zpool_list():
 
 def recollir_zpool_status():
     """Recull estat, errors, scrub i vdevs dels pools."""
-    sortida = executar_remot(
-        "zpool status -j --json-int"
-    )
+    sortida = executar_remot("zpool status -j --json-int")
 
     return json.loads(sortida)
 
@@ -103,11 +91,7 @@ def recollir_zfs():
     for nom, pool in pools.items():
         status_pool = status.get("pools", {}).get(nom, {})
 
-        vdev_root = (
-            status_pool
-            .get("vdevs", {})
-            .get(nom, {})
-        )
+        vdev_root = status_pool.get("vdevs", {}).get(nom, {})
 
         pool["estat"] = status_pool.get(
             "state",
@@ -138,9 +122,7 @@ def recollir_zfs():
             ),
         }
 
-        pool["vdevs"] = (
-            vdev_root.get("vdevs", {})
-        )
+        pool["vdevs"] = vdev_root.get("vdevs", {})
 
     return {
         "pools": pools,
@@ -152,4 +134,3 @@ if __name__ == "__main__":
     import pprint
 
     pprint.pp(recollir_zfs())
-

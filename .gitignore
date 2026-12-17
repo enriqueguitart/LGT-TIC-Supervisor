@@ -29,6 +29,15 @@ __pycache__/
 .env.*
 !.env.example
 
+# Credencials i claus SSH
+credentials/
+.ssh/
+id_ed25519*
+id_rsa*
+id_ecdsa*
+*.key
+*.pem
+
 # Logs
 *.log
 
