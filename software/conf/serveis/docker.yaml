@@ -2,13 +2,19 @@ metriques:
 
   cpu:
     enabled: true
-    avis: 80
-    critic: 95
+    thresholds:
+      low: 70
+      medium: 80
+      high: 90
+      critical: 95
 
   memoria:
     enabled: true
-    avis: 80
-    critic: 90
+    thresholds:
+      low: 70
+      medium: 80
+      high: 85
+      critical: 90
 
   contenidors:
     enabled: true
