@@ -8,30 +8,40 @@ temperatura:
 
   cpu:
     enabled: true
-    warning: 80
-    critical: 100
+    low: 80
+    medium: 90
+    high: 100
+    critical: 105
 
   nvme:
     enabled: true
-    warning: 60
-    critical: 70
+    low: 60
+    medium: 65
+    high: 70
+    critical: 80
 
   acpi:
     enabled: true
-    warning: 50
-    critical: 60
+    low: 50
+    medium: 55
+    high: 60
+    critical: 70
 
 kopia:
   enabled: true
 
   freshness:
-    warning_hours: 6
-    critical_hours: 8
+    low_hours: 6
+    medium_hours: 7
+    high_hours: 8
+    critical_hours: 12
 
 
 eines:
   enabled: true
 
   freshness:
-    warning_hours: 30
-    critical_hours: 48
+    low_hours: 30
+    medium_hours: 36
+    high_hours: 48
+    critical_hours: 72

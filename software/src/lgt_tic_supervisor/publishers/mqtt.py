@@ -46,6 +46,7 @@ def publicar(topic, dades, retain=True):
     payload = json.dumps(
         dades,
         ensure_ascii=False,
+        allow_nan=False,
     )
 
     config = obtenir_mqtt_publicacio()

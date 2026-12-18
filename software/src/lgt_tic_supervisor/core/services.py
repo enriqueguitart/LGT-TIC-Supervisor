@@ -47,12 +47,17 @@ def construir_payload_pc_asterix(
 ) -> Payload:
     """Construeix el payload específic de PC Asterix."""
 
+    kopia = dades.get("kopia") if isinstance(dades, dict) else None
+
+    if not isinstance(kopia, dict):
+        kopia = {}
+
     return {
         "estat": avaluacio["estat"],
         "incidencies": avaluacio["incidencies"],
         "metriques": avaluacio["metriques"],
         "informacio": avaluacio["informacio"],
-        "kopia": dades["kopia"],
+        "kopia": kopia,
     }
 
 

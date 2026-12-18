@@ -835,3 +835,463 @@ def test_integracio_vpn_recuperacio(
 
     assert entorn["publicar_servei"].call_count == 12
     assert entorn["publicar_global"].call_count == 4
+
+
+# ============================================================
+# INTEGRACIÓ DEL MODEL COMÚ D'AVALUACIÓ PC ASTERIX
+# ============================================================
+
+
+from datetime import datetime, timedelta, timezone
+from copy import deepcopy
+import json
+
+
+def dades_pc_integracio(
+    cpu=42.5,
+    nvme=38.2,
+    acpi=31.0,
+    kopia_hores=2,
+    eines_hores=4,
+):
+    """Construeix dades representatives del collector PC."""
+
+    now = datetime.now(timezone.utc)
+
+    moment_kopia = (
+        now - timedelta(hours=kopia_hores)
+    ).isoformat()
+
+    moment_eines = (
+        now - timedelta(hours=eines_hores)
+    ).isoformat()
+
+    return {
+        "hostname": "asterix",
+        "temperatures": {
+            "coretemp-isa-0000": {
+                "Package id 0": {
+                    "temp1_input": cpu,
+                },
+            },
+            "nvme-pci-0100": {
+                "Composite": {
+                    "temp1_input": nvme,
+                },
+            },
+            "acpitz-acpi-0": {
+                "temp1": {
+                    "temp1_input": acpi,
+                },
+            },
+        },
+        "kopia": {
+            "versio": "0.23.1",
+            "snapshots": [
+                {
+                    "id": "snapshot-01",
+                    "source": {
+                        "host": "asterix",
+                        "userName": "enric",
+                        "path": "/home/enric/Personal",
+                    },
+                    "startTime": moment_kopia,
+                },
+                {
+                    "id": "snapshot-02",
+                    "source": {
+                        "host": "asterix",
+                        "userName": "enric",
+                        "path": "/home/enric/Projectes",
+                    },
+                    "startTime": moment_kopia,
+                },
+            ],
+        },
+        "eines": {
+            "disponible": True,
+            "error": None,
+            "dades": {
+                "schema_version": 1,
+                "equip": "asterix",
+                "resultat": "ok",
+                "darrera_execucio": moment_eines,
+                "resum": {
+                    "total": 1,
+                    "correctes": 1,
+                    "errors": 0,
+                },
+                "eines": {
+                    "antigravity": {
+                        "nom": "Antigravity IDE",
+                        "versio": "2.8.0",
+                        "resultat": "ok",
+                        "darrera_copia_correcta":
+                            moment_eines,
+                        "canvis": True,
+                        "errors": [],
+                    },
+                },
+            },
+        },
+    }
+
+
+@pytest.fixture
+def entorn_pc_real(entorn_simulat, monkeypatch):
+    """Executa l'avaluador PC real dins del Supervisor."""
+
+    from lgt_tic_supervisor.evaluators.pc_asterix import (
+        avaluar_pc,
+    )
+
+    avaluador = Mock(wraps=avaluar_pc)
+
+    monkeypatch.setattr(
+        cataleg,
+        "avaluar_pc",
+        avaluador,
+    )
+
+    entorn_simulat["avaluadors"][
+        "pc-asterix"
+    ] = avaluador
+
+    entorn_simulat["collectors"][
+        "pc-asterix"
+    ].return_value = dades_pc_integracio()
+
+    return entorn_simulat
+
+
+def obtenir_payloads_pc(entorn):
+    return [
+        crida.args[1]
+        for crida in entorn[
+            "publicar_servei"
+        ].call_args_list
+        if crida.args[0] == "pc-asterix"
+    ]
+
+
+@pytest.mark.parametrize(
+    "parametres,estat",
+    [
+        ({}, "verd"),
+        ({"cpu": 85}, "groc"),
+        ({"cpu": 95}, "groc"),
+        ({"cpu": 102}, "vermell"),
+        ({"cpu": 110}, "vermell"),
+        ({"nvme": 62}, "groc"),
+        ({"nvme": 75}, "vermell"),
+        ({"acpi": 55}, "groc"),
+        ({"acpi": 65}, "vermell"),
+        ({"kopia_hores": 6.5}, "groc"),
+        ({"kopia_hores": 7.5}, "groc"),
+        ({"kopia_hores": 9}, "vermell"),
+        ({"kopia_hores": 13}, "vermell"),
+        ({"eines_hores": 32}, "groc"),
+        ({"eines_hores": 40}, "groc"),
+        ({"eines_hores": 50}, "vermell"),
+        ({"eines_hores": 80}, "vermell"),
+    ],
+)
+def test_integracio_pc_severitats(
+    entorn_pc_real,
+    parametres,
+    estat,
+):
+    entorn = entorn_pc_real
+
+    dades = dades_pc_integracio(**parametres)
+    originals = deepcopy(dades)
+
+    entorn["collectors"][
+        "pc-asterix"
+    ].return_value = dades
+
+    executar_cicle(entorn)
+
+    for servei in SERVEIS:
+        entorn["collectors"][
+            servei
+        ].assert_called_once()
+
+        entorn["avaluadors"][
+            servei
+        ].assert_called_once()
+
+    crides = entorn[
+        "publicar_servei"
+    ].call_args_list
+
+    assert [
+        crida.args[0]
+        for crida in crides
+    ] == list(SERVEIS)
+
+    for crida in crides:
+        if crida.args[0] != "pc-asterix":
+            assert crida.args[1]["estat"] == "verd"
+
+    payloads = obtenir_payloads_pc(entorn)
+
+    assert len(payloads) == 1
+
+    payload = payloads[0]
+
+    assert payload["estat"] == estat
+
+    assert payload["kopia"] == dades["kopia"]
+
+    assert set(payload) == {
+        "estat",
+        "incidencies",
+        "metriques",
+        "informacio",
+        "kopia",
+    }
+
+    assert payload["metriques"][
+        "incidencies"
+    ]["valor"] == len(payload["incidencies"])
+
+    assert payload["metriques"][
+        "incidencies"
+    ]["estat"] == estat
+
+    if estat == "verd":
+        assert payload["incidencies"] == []
+    else:
+        assert payload["incidencies"]
+
+    assert json.loads(
+        json.dumps(
+            payload,
+            allow_nan=False,
+        )
+    ) == payload
+
+    assert dades == originals
+
+    validar_estat_global(
+        entorn,
+        estat_esperat=estat,
+    )
+
+
+@pytest.mark.parametrize(
+    "component",
+    [
+        "temperatures",
+        "kopia",
+        "eines",
+    ],
+)
+def test_integracio_pc_component_absent(
+    entorn_pc_real,
+    component,
+):
+    entorn = entorn_pc_real
+
+    dades = dades_pc_integracio()
+    dades.pop(component)
+
+    entorn["collectors"][
+        "pc-asterix"
+    ].return_value = dades
+
+    executar_cicle(entorn)
+
+    payloads = obtenir_payloads_pc(entorn)
+
+    assert len(payloads) == 1
+
+    payload = payloads[0]
+
+    assert payload["estat"] == "vermell"
+    assert payload["incidencies"]
+
+    assert entorn[
+        "publicar_servei"
+    ].call_count == 6
+
+    if component == "kopia":
+        assert payload["kopia"] == {}
+        assert payload["informacio"]["kopia"] == {}
+
+    validar_estat_global(
+        entorn,
+        estat_esperat="vermell",
+    )
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        None,
+        "invalid",
+        True,
+        float("nan"),
+        float("inf"),
+    ],
+)
+def test_integracio_pc_temperatura_invalida(
+    entorn_pc_real,
+    valor,
+):
+    entorn = entorn_pc_real
+
+    dades = dades_pc_integracio(cpu=valor)
+
+    entorn["collectors"][
+        "pc-asterix"
+    ].return_value = dades
+
+    executar_cicle(entorn)
+
+    payloads = obtenir_payloads_pc(entorn)
+
+    assert len(payloads) == 1
+
+    payload = payloads[0]
+
+    assert payload["estat"] == "vermell"
+
+    assert payload["metriques"]["cpu_package"] == {
+        "valor": None,
+        "estat": "vermell",
+    }
+
+    assert payload["informacio"][
+        "cpu_package_c"
+    ] is None
+
+    assert json.loads(
+        json.dumps(
+            payload,
+            allow_nan=False,
+        )
+    ) == payload
+
+    validar_estat_global(entorn)
+
+
+def test_integracio_pc_error_adquisicio(
+    entorn_pc_real,
+):
+    entorn = entorn_pc_real
+
+    entorn["collectors"][
+        "pc-asterix"
+    ].side_effect = RuntimeError(
+        "PC Asterix no disponible"
+    )
+
+    executar_cicle(entorn)
+
+    entorn["avaluadors"][
+        "pc-asterix"
+    ].assert_not_called()
+
+    validar_publicacions_serveis(
+        entorn,
+        [
+            servei
+            for servei in SERVEIS
+            if servei != "pc-asterix"
+        ],
+    )
+
+    validar_estat_global(entorn)
+
+
+@pytest.mark.parametrize(
+    "parametres,estat_inicial",
+    [
+        ({"cpu": 95}, "groc"),
+        ({"cpu": 110}, "vermell"),
+        ({"cpu": None}, "vermell"),
+        ({"kopia_hores": 13}, "vermell"),
+        ({"eines_hores": 80}, "vermell"),
+    ],
+)
+def test_integracio_pc_recuperacio(
+    entorn_pc_real,
+    parametres,
+    estat_inicial,
+):
+    entorn = entorn_pc_real
+
+    entorn["collectors"][
+        "pc-asterix"
+    ].side_effect = [
+        dades_pc_integracio(**parametres),
+        dades_pc_integracio(),
+    ]
+
+    executar_dos_cicles(entorn)
+
+    assert obtenir_estats_globals(entorn) == [
+        estat_inicial,
+        "verd",
+    ]
+
+    payloads = obtenir_payloads_pc(entorn)
+
+    assert len(payloads) == 2
+
+    assert payloads[0]["estat"] == estat_inicial
+    assert payloads[1]["estat"] == "verd"
+    assert payloads[1]["incidencies"] == []
+
+    for servei in SERVEIS:
+        assert entorn["collectors"][
+            servei
+        ].call_count == 2
+
+        assert entorn["avaluadors"][
+            servei
+        ].call_count == 2
+
+    assert entorn[
+        "publicar_servei"
+    ].call_count == 12
+
+    assert entorn[
+        "publicar_global"
+    ].call_count == 4
+
+
+def test_integracio_pc_recuperacio_adquisicio(
+    entorn_pc_real,
+):
+    entorn = entorn_pc_real
+
+    entorn["collectors"][
+        "pc-asterix"
+    ].side_effect = [
+        RuntimeError("Error SSH temporal"),
+        dades_pc_integracio(),
+    ]
+
+    executar_dos_cicles(entorn)
+
+    assert obtenir_estats_globals(entorn) == [
+        "vermell",
+        "verd",
+    ]
+
+    payloads = obtenir_payloads_pc(entorn)
+
+    assert len(payloads) == 1
+    assert payloads[0]["estat"] == "verd"
+    assert payloads[0]["incidencies"] == []
+
+    assert entorn["avaluadors"][
+        "pc-asterix"
+    ].call_count == 1
+
+    assert entorn[
+        "publicar_servei"
+    ].call_count == 11

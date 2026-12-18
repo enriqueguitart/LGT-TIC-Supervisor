@@ -100,7 +100,7 @@ SENSORS = {
     "kopia_versio": {
         "name": "Versió Kopia",
         "value_template":
-            "{{ value_json.kopia.versio }}",
+            "{{ value_json.kopia.versio | default(none) }}",
         "icon": "mdi:backup-restore",
     },
 

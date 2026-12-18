@@ -373,3 +373,107 @@ def test_publicacio_global_error(monkeypatch):
     )
 
     publicar.assert_called_once()
+
+
+# ============================================================
+# DISPONIBILITAT DE KOPIA AL PAYLOAD PC ASTERIX
+# ============================================================
+
+
+@pytest.mark.parametrize(
+    "dades",
+    [
+        {},
+        {"kopia": None},
+        {"kopia": False},
+        {"kopia": True},
+        {"kopia": 42},
+        {"kopia": ""},
+        {"kopia": "invalid"},
+        {"kopia": []},
+        {"kopia": [1, 2]},
+    ],
+)
+def test_payload_pc_asterix_kopia_no_disponible(
+    dades,
+):
+    avaluacio = {
+        "estat": "vermell",
+        "incidencies": [
+            {
+                "nivell": "vermell",
+                "missatge": "Kopia no disponible",
+            },
+        ],
+        "metriques": {},
+        "informacio": {"kopia": {}},
+    }
+
+    resultat = construir_payload_pc_asterix(
+        dades,
+        avaluacio,
+    )
+
+    assert resultat == {
+        **avaluacio,
+        "kopia": {},
+    }
+
+
+@pytest.mark.parametrize(
+    "kopia",
+    [
+        {},
+        {"versio": "0.23.1"},
+        {"snapshots": []},
+        {
+            "versio": "0.23.1",
+            "snapshots": [
+                {"id": "snapshot-01"},
+            ],
+        },
+    ],
+)
+def test_payload_pc_asterix_preserva_kopia(kopia):
+    avaluacio = {
+        "estat": "verd",
+        "incidencies": [],
+        "metriques": {},
+        "informacio": {},
+    }
+
+    resultat = construir_payload_pc_asterix(
+        {"kopia": kopia},
+        avaluacio,
+    )
+
+    assert resultat["kopia"] == kopia
+
+
+def test_payload_pc_asterix_no_modifica_dades():
+    from copy import deepcopy
+
+    dades = {
+        "kopia": {
+            "versio": "0.23.1",
+            "snapshots": [],
+        },
+    }
+
+    avaluacio = {
+        "estat": "verd",
+        "incidencies": [],
+        "metriques": {},
+        "informacio": {},
+    }
+
+    dades_originals = deepcopy(dades)
+    avaluacio_original = deepcopy(avaluacio)
+
+    construir_payload_pc_asterix(
+        dades,
+        avaluacio,
+    )
+
+    assert dades == dades_originals
+    assert avaluacio == avaluacio_original

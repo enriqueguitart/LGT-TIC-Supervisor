@@ -300,3 +300,412 @@ def test_timeout_publicacio(client_mqtt):
 
     client.disconnect.assert_called_once()
     client.loop_stop.assert_called_once()
+
+
+# ============================================================
+# INTEGRACIÓ MQTT DEL MODEL COMÚ PC ASTERIX
+# ============================================================
+
+
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+from lgt_tic_supervisor.configuration.loader import carregar_config
+
+
+def dades_pc_mqtt(cpu=42.5):
+    """Dades representatives del collector PC Asterix."""
+
+    moment = (
+        datetime.now(timezone.utc)
+        - timedelta(hours=2)
+    ).isoformat()
+
+    return {
+        "hostname": "asterix",
+        "temperatures": {
+            "coretemp-isa-0000": {
+                "Package id 0": {
+                    "temp1_input": cpu,
+                },
+            },
+            "nvme-pci-0100": {
+                "Composite": {
+                    "temp1_input": 38.2,
+                },
+            },
+            "acpitz-acpi-0": {
+                "temp1": {
+                    "temp1_input": 31.0,
+                },
+            },
+        },
+        "kopia": {
+            "versio": "0.23.1",
+            "snapshots": [
+                {
+                    "id": "snapshot-01",
+                    "source": {
+                        "path": "/home/enric/Personal",
+                    },
+                    "startTime": moment,
+                },
+            ],
+        },
+        "eines": {
+            "disponible": True,
+            "error": None,
+            "dades": {
+                "schema_version": 1,
+                "equip": "asterix",
+                "resultat": "ok",
+                "darrera_execucio": moment,
+                "resum": {
+                    "total": 1,
+                    "correctes": 1,
+                    "errors": 0,
+                },
+                "eines": {
+                    "antigravity": {
+                        "nom": "Antigravity IDE",
+                        "versio": "2.8.0",
+                        "resultat": "ok",
+                        "darrera_copia_correcta": moment,
+                        "canvis": True,
+                        "errors": [],
+                    },
+                },
+            },
+        },
+    }
+
+
+@pytest.fixture
+def servei_pc_mqtt():
+    """Servei real amb adquisició simulada."""
+
+    servei = next(
+        servei
+        for servei in cataleg.obtenir_serveis()
+        if servei.id == "pc-asterix"
+    )
+
+    config_path = (
+        Path(__file__).resolve().parents[1]
+        / "conf"
+        / "serveis"
+        / servei.fitxer_config
+    )
+
+    config = carregar_config(config_path)
+
+    servei = replace(
+        servei,
+        collector=Mock(
+            return_value=dades_pc_mqtt()
+        ),
+        discovery=Mock(),
+    )
+
+    return servei, config
+
+
+def rebutjar_constant_json(valor):
+    raise ValueError(
+        f"Constant JSON no estàndard: {valor}"
+    )
+
+
+@pytest.mark.parametrize(
+    "cpu,estat",
+    [
+        (42.5, "verd"),
+        (85, "groc"),
+        (95, "groc"),
+        (102, "vermell"),
+        (110, "vermell"),
+        (None, "vermell"),
+        ("invalid", "vermell"),
+        (True, "vermell"),
+        (float("nan"), "vermell"),
+        (float("inf"), "vermell"),
+    ],
+)
+def test_pc_mqtt_publicacio_real(
+    servei_pc_mqtt,
+    client_mqtt,
+    cpu,
+    estat,
+):
+    servei, config = servei_pc_mqtt
+    constructor, client = client_mqtt
+
+    dades = dades_pc_mqtt(cpu=cpu)
+    servei.collector.return_value = dades
+
+    assert motor.executar_servei(
+        servei,
+        config,
+    ) == estat
+
+    servei.collector.assert_called_once()
+    servei.discovery.assert_not_called()
+
+    client.publish.assert_called_once()
+
+    crida = client.publish.call_args
+    topic, contingut = crida.args
+
+    assert topic == (
+        f"{TOPIC_BASE}/pc-asterix/estat"
+    )
+
+    assert crida.kwargs == {
+        "qos": 1,
+        "retain": True,
+    }
+
+    payload = json.loads(
+        contingut,
+        parse_constant=rebutjar_constant_json,
+    )
+
+    assert set(payload) == {
+        "estat",
+        "incidencies",
+        "metriques",
+        "informacio",
+        "kopia",
+        "timestamp",
+    }
+
+    assert payload["estat"] == estat
+    assert payload["kopia"] == dades["kopia"]
+
+    timestamp = datetime.fromisoformat(
+        payload["timestamp"]
+    )
+
+    assert timestamp.utcoffset() == timedelta(0)
+
+    assert payload["metriques"][
+        "incidencies"
+    ]["valor"] == len(payload["incidencies"])
+
+    assert payload["metriques"][
+        "incidencies"
+    ]["estat"] == estat
+
+    constructor.assert_called_once()
+
+    assert constructor.call_args.kwargs[
+        "client_id"
+    ] == CLIENT_ID
+
+    client.connect.assert_called_once()
+    client.loop_start.assert_called_once()
+
+    resultat = client.publish.return_value
+
+    resultat.wait_for_publish.assert_called_once_with(
+        timeout=publisher.PUBLISH_TIMEOUT,
+    )
+
+    resultat.is_published.assert_called_once()
+
+    client.disconnect.assert_called_once()
+    client.loop_stop.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "component",
+    [
+        "temperatures",
+        "kopia",
+        "eines",
+    ],
+)
+def test_pc_mqtt_component_absent(
+    servei_pc_mqtt,
+    client_mqtt,
+    component,
+):
+    servei, config = servei_pc_mqtt
+    _, client = client_mqtt
+
+    dades = dades_pc_mqtt()
+    dades.pop(component)
+
+    servei.collector.return_value = dades
+
+    assert motor.executar_servei(
+        servei,
+        config,
+    ) == "vermell"
+
+    client.publish.assert_called_once()
+
+    topic, contingut = (
+        client.publish.call_args.args
+    )
+
+    assert topic == (
+        f"{TOPIC_BASE}/pc-asterix/estat"
+    )
+
+    payload = json.loads(
+        contingut,
+        parse_constant=rebutjar_constant_json,
+    )
+
+    assert payload["estat"] == "vermell"
+    assert payload["incidencies"]
+
+    if component == "kopia":
+        assert payload["kopia"] == {}
+        assert payload["informacio"]["kopia"] == {}
+
+    if component == "temperatures":
+        assert payload["informacio"][
+            "cpu_package_c"
+        ] is None
+
+    if component == "eines":
+        assert payload["informacio"][
+            "eines"
+        ]["disponible"] is False
+
+
+@pytest.mark.parametrize(
+    "kopia",
+    [
+        None,
+        False,
+        42,
+        "invalid",
+        [],
+        [1, 2],
+    ],
+)
+def test_pc_mqtt_kopia_invalida(
+    servei_pc_mqtt,
+    client_mqtt,
+    kopia,
+):
+    servei, config = servei_pc_mqtt
+    _, client = client_mqtt
+
+    dades = dades_pc_mqtt()
+    dades["kopia"] = kopia
+
+    servei.collector.return_value = dades
+
+    assert motor.executar_servei(
+        servei,
+        config,
+    ) == "vermell"
+
+    client.publish.assert_called_once()
+
+    payload = json.loads(
+        client.publish.call_args.args[1],
+        parse_constant=rebutjar_constant_json,
+    )
+
+    assert payload["estat"] == "vermell"
+    assert payload["kopia"] == {}
+    assert payload["incidencies"]
+
+
+@pytest.mark.parametrize(
+    "cpu,estat",
+    [
+        (42.5, "verd"),
+        (95, "groc"),
+        (110, "vermell"),
+    ],
+)
+@pytest.mark.parametrize(
+    "error",
+    [
+        "connexio",
+        "publicacio",
+        "timeout",
+    ],
+)
+def test_pc_mqtt_recuperacio(
+    servei_pc_mqtt,
+    client_mqtt,
+    cpu,
+    estat,
+    error,
+):
+    servei, config = servei_pc_mqtt
+    constructor, client = client_mqtt
+
+    servei.collector.return_value = (
+        dades_pc_mqtt(cpu=cpu)
+    )
+
+    resultat = client.publish.return_value
+
+    if error == "connexio":
+        client.connect.side_effect = [
+            OSError("Connexió fallida"),
+            0,
+        ]
+
+    elif error == "publicacio":
+        resultat_error = Mock()
+        resultat_error.rc = 4
+
+        client.publish.side_effect = [
+            resultat_error,
+            resultat,
+        ]
+
+    else:
+        resultat.is_published.side_effect = [
+            False,
+            True,
+        ]
+
+    # Primer cicle: error MQTT.
+    assert motor.executar_servei(
+        servei,
+        config,
+    ) == estat
+
+    # Segon cicle: recuperació MQTT.
+    assert motor.executar_servei(
+        servei,
+        config,
+    ) == estat
+
+    assert servei.collector.call_count == 2
+    assert constructor.call_count == 2
+
+    topic, contingut = (
+        client.publish.call_args.args
+    )
+
+    assert topic == (
+        f"{TOPIC_BASE}/pc-asterix/estat"
+    )
+
+    payload = json.loads(
+        contingut,
+        parse_constant=rebutjar_constant_json,
+    )
+
+    assert payload["estat"] == estat
+
+    assert client.disconnect.call_count == (
+        1 if error == "connexio" else 2
+    )
+
+    assert client.loop_stop.call_count == (
+        1 if error == "connexio" else 2
+    )
+
+    servei.discovery.assert_not_called()
