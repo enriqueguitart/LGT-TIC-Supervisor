@@ -9,10 +9,14 @@ from lgt_tic_supervisor.evaluation import (
     models,
     rules,
     summary,
+    temporal,
 )
 
 
 PUBLIC_API = {
+    # Tractament temporal
+    "calculate_age_hours": temporal.calculate_age_hours,
+    "parse_timestamp": temporal.parse_timestamp,
     # Models
     "DataStatus": models.DataStatus,
     "EvaluationQuality": models.EvaluationQuality,

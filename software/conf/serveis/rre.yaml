@@ -1,4 +1,14 @@
-freshness:
-  warning_hours: 26
-  critical_hours: 50
+servei: rre
 
+metriques:
+  backup:
+    enabled: true
+
+freshness:
+  enabled: true
+
+  # Antiguitat del resultat de la còpia, en hores.
+  low_hours: 26
+  medium_hours: 38
+  high_hours: 50
+  critical_hours: 74

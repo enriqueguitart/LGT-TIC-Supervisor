@@ -36,7 +36,16 @@ from lgt_tic_supervisor.evaluation.summary import (
 )
 
 
+from lgt_tic_supervisor.evaluation.temporal import (
+    calculate_age_hours,
+    parse_timestamp,
+)
+
+
 __all__ = [
+    # Tractament temporal
+    "calculate_age_hours",
+    "parse_timestamp",
     # Models
     "DataStatus",
     "EvaluationQuality",
