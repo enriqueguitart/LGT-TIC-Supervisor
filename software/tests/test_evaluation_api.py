@@ -36,6 +36,10 @@ PUBLIC_API = {
     # Agregació
     "aggregate_quality": summary.aggregate_quality,
     "aggregate_severity": summary.aggregate_severity,
+    "ServiceEvaluation": models.ServiceEvaluation,
+    "build_incidents": summary.build_incidents,
+    "build_summary": summary.build_summary,
+    "build_service_evaluation": summary.build_service_evaluation,
 }
 
 

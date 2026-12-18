@@ -8,6 +8,7 @@ from lgt_tic_supervisor.evaluation.models import (
     EvaluationSummary,
     Incident,
     Severity,
+    ServiceEvaluation,
 )
 
 from lgt_tic_supervisor.evaluation.rules import (
@@ -29,6 +30,9 @@ from lgt_tic_supervisor.evaluation.evaluator import (
 from lgt_tic_supervisor.evaluation.summary import (
     aggregate_quality,
     aggregate_severity,
+    build_incidents,
+    build_summary,
+    build_service_evaluation,
 )
 
 
@@ -41,6 +45,7 @@ __all__ = [
     "EvaluationSummary",
     "Incident",
     "Severity",
+    "ServiceEvaluation",
     # Regles
     "DiscreteValue",
     "EvaluationRule",
@@ -56,4 +61,7 @@ __all__ = [
     # Agregació
     "aggregate_quality",
     "aggregate_severity",
+    "build_incidents",
+    "build_summary",
+    "build_service_evaluation",
 ]

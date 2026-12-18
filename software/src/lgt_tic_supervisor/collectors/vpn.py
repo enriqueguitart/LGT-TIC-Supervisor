@@ -1,6 +1,7 @@
 """Collector de supervisió de la VPN Headscale."""
 
 import json
+import urllib.error
 import urllib.request
 
 from lgt_tic_supervisor.configuration.connections import (
@@ -27,11 +28,39 @@ def _api(url, api_key, path):
 
 
 def _health(url):
-    with urllib.request.urlopen(
-        f"{url}/health",
-        timeout=HTTP_TIMEOUT,
-    ) as response:
-        return json.load(response)
+    """Recull l'estat de salut de Headscale."""
+
+    try:
+        with urllib.request.urlopen(
+            f"{url}/health",
+            timeout=HTTP_TIMEOUT,
+        ) as response:
+            return json.load(response)
+
+    except urllib.error.HTTPError as error:
+        if error.code != 500:
+            raise
+
+        with error:
+            try:
+                dades = json.load(error)
+            except (ValueError, OSError):
+                raise error
+
+        if isinstance(dades, dict) and dades.get("status") == "fail":
+            return dades
+
+        raise
+
+
+def _api_opcional(url, api_key, path):
+    """Intenta adquirir dades sense perdre una fallada confirmada."""
+
+    try:
+        return _api(url, api_key, path)
+
+    except (OSError, ValueError):
+        return None
 
 
 def recollir_vpn():
@@ -41,31 +70,45 @@ def recollir_vpn():
 
     health = _health(config.url)
 
-    version = _api(
+    health_status = health.get("status") if isinstance(health, dict) else None
+
+    # Una fallada de salut confirmada no s'ha de perdre
+    # per errors en les consultes complementàries.
+    adquirir = _api_opcional if health_status == "fail" else _api
+
+    version = adquirir(
         config.url,
         config.api_key,
         "/version",
     )
 
-    nodes_data = _api(
+    nodes_data = adquirir(
         config.url,
         config.api_key,
         "/api/v1/node",
     )
 
-    nodes = nodes_data.get("nodes", [])
+    nodes = nodes_data.get("nodes") if isinstance(nodes_data, dict) else None
 
-    actius = [node for node in nodes if node.get("online")]
+    if not isinstance(nodes, list) or any(
+        not isinstance(node, dict) or type(node.get("online")) is not bool
+        for node in nodes
+    ):
+        actius = None
+        no_actius = None
 
-    no_actius = [node for node in nodes if not node.get("online")]
+    else:
+        actius = sum(node["online"] is True for node in nodes)
+
+        no_actius = sum(node["online"] is False for node in nodes)
 
     return {
         "headscale": {
-            "health": health.get("status"),
-            "versio": version.get("version"),
+            "health": health_status,
+            "versio": (version.get("version") if isinstance(version, dict) else None),
         },
         "nodes": {
-            "actius": len(actius),
-            "no_actius": len(no_actius),
+            "actius": actius,
+            "no_actius": no_actius,
         },
     }

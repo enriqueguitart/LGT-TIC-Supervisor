@@ -7,12 +7,6 @@ metriques:
   nodes:
     enabled: true
 
-    # Si no hi ha nodes actius, la VPN es considera crítica.
+    # Nombre mínim de nodes actius.
+    # Per sota d'aquest valor, la VPN es considera CRITICAL.
     minim_actius: 1
-
-  latencia:
-    enabled: true
-
-    avis_ms: 100
-    critic_ms: 250
-

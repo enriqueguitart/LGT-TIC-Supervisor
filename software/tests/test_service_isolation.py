@@ -567,3 +567,271 @@ def test_recuperacio_broker_mqtt(entorn_simulat):
         f"{TOPIC_BASE}/estat",
         f"{TOPIC_BASE}/uptime",
     ]
+
+
+# ============================================================
+# INTEGRACIÓ DEL MODEL COMÚ D'AVALUACIÓ VPN
+# ============================================================
+
+
+def dades_vpn_integracio(health="pass", actius=2):
+    """Construeix dades simulades del collector VPN."""
+
+    return {
+        "headscale": {
+            "health": health,
+            "versio": "0.28.0",
+        },
+        "nodes": {
+            "actius": actius,
+            "no_actius": (
+                3 if actius is not None else None
+            ),
+        },
+    }
+
+
+@pytest.fixture
+def entorn_vpn_real(entorn_simulat, monkeypatch):
+    """Utilitza l'avaluador VPN real dins del nucli."""
+
+    from lgt_tic_supervisor.evaluators.vpn import (
+        avaluar_vpn,
+    )
+
+    avaluador = Mock(wraps=avaluar_vpn)
+
+    monkeypatch.setattr(
+        cataleg,
+        "avaluar_vpn",
+        avaluador,
+    )
+
+    entorn_simulat["avaluadors"]["vpn"] = avaluador
+
+    return entorn_simulat
+
+
+@pytest.mark.parametrize(
+    "health, actius, estat, estat_health, estat_nodes, incidencies",
+    (
+        pytest.param(
+            "pass", 2,
+            "verd", "verd", "verd", [],
+            id="normal",
+        ),
+        pytest.param(
+            "pass", 0,
+            "vermell", "verd", "vermell",
+            [
+                {
+                    "nivell": "vermell",
+                    "missatge": (
+                        "VPN sense prou nodes actius (0/1)"
+                    ),
+                },
+            ],
+            id="critical",
+        ),
+        pytest.param(
+            "pass", None,
+            "groc", "verd", "vermell", [],
+            id="nodes-desconeguts",
+        ),
+        pytest.param(
+            None, 2,
+            "groc", "vermell", "verd", [],
+            id="health-desconegut",
+        ),
+        pytest.param(
+            "unknown", 2,
+            "groc", "vermell", "verd", [],
+            id="health-incompatible",
+        ),
+        pytest.param(
+            None, 0,
+            "vermell", "vermell", "vermell",
+            [
+                {
+                    "nivell": "vermell",
+                    "missatge": (
+                        "VPN sense prou nodes actius (0/1)"
+                    ),
+                },
+            ],
+            id="critical-parcial",
+        ),
+        pytest.param(
+            None, None,
+            "vermell", "vermell", "vermell", [],
+            id="qualitat-insuficient",
+        ),
+    ),
+)
+def test_integracio_avaluador_vpn(
+    entorn_vpn_real,
+    health,
+    actius,
+    estat,
+    estat_health,
+    estat_nodes,
+    incidencies,
+):
+    """Valida l'avaluador VPN real dins del Supervisor."""
+
+    import json
+
+    entorn = entorn_vpn_real
+
+    dades = dades_vpn_integracio(
+        health=health,
+        actius=actius,
+    )
+
+    entorn["collectors"]["vpn"].return_value = dades
+
+    executar_cicle(entorn)
+
+    # Tots els serveis s'han executat.
+    for servei in SERVEIS:
+        entorn["collectors"][servei].assert_called_once()
+        entorn["avaluadors"][servei].assert_called_once()
+
+    # Tots els serveis s'han publicat.
+    crides = entorn["publicar_servei"].call_args_list
+
+    assert [crida.args[0] for crida in crides] == list(
+        SERVEIS
+    )
+
+    payloads = {
+        crida.args[0]: crida.args[1]
+        for crida in crides
+    }
+
+    # La VPN no afecta els resultats dels altres serveis.
+    for servei in SERVEIS:
+        if servei != "vpn":
+            assert payloads[servei]["estat"] == "verd"
+
+    payload = payloads["vpn"]
+
+    assert payload["estat"] == estat
+    assert payload["incidencies"] == incidencies
+    assert payload["dades"] == dades
+
+    assert payload["metriques"] == {
+        "headscale": {
+            "valor": health,
+            "unitat": None,
+            "estat": estat_health,
+            "versio": "0.28.0",
+        },
+        "nodes": {
+            "actius": {
+                "valor": actius,
+                "unitat": None,
+                "estat": estat_nodes,
+            },
+            "no_actius": {
+                "valor": dades["nodes"]["no_actius"],
+                "unitat": None,
+                "estat": "none",
+            },
+        },
+        "estat": {
+            "valor": estat,
+            "unitat": None,
+            "estat": estat,
+        },
+    }
+
+    # El payload és serialitzable.
+    assert json.loads(json.dumps(payload)) == payload
+
+    # L'estat VPN es propaga a l'estat global.
+    validar_estat_global(
+        entorn,
+        estat_esperat=estat,
+    )
+
+
+def test_integracio_vpn_error_adquisicio(
+    entorn_vpn_real,
+):
+    """Valida una fallada d'adquisició VPN."""
+
+    entorn = entorn_vpn_real
+
+    entorn["collectors"]["vpn"].side_effect = (
+        RuntimeError("Headscale no disponible")
+    )
+
+    executar_cicle(entorn)
+
+    entorn["collectors"]["vpn"].assert_called_once()
+    entorn["avaluadors"]["vpn"].assert_not_called()
+
+    validar_publicacions_serveis(
+        entorn,
+        [
+            servei
+            for servei in SERVEIS
+            if servei != "vpn"
+        ],
+    )
+
+    validar_estat_global(
+        entorn,
+        estat_esperat="vermell",
+    )
+
+
+@pytest.mark.parametrize(
+    "primer_estat, primer_recompte",
+    (
+        ("vermell", 0),
+        ("groc", None),
+    ),
+)
+def test_integracio_vpn_recuperacio(
+    entorn_vpn_real,
+    primer_estat,
+    primer_recompte,
+):
+    """Valida la recuperació de severitat i qualitat."""
+
+    entorn = entorn_vpn_real
+
+    entorn["collectors"]["vpn"].side_effect = [
+        dades_vpn_integracio(actius=primer_recompte),
+        dades_vpn_integracio(actius=2),
+    ]
+
+    executar_dos_cicles(entorn)
+
+    assert obtenir_estats_globals(entorn) == [
+        primer_estat,
+        "verd",
+    ]
+
+    payloads_vpn = [
+        crida.args[1]
+        for crida in entorn[
+            "publicar_servei"
+        ].call_args_list
+        if crida.args[0] == "vpn"
+    ]
+
+    assert len(payloads_vpn) == 2
+
+    assert payloads_vpn[0]["estat"] == primer_estat
+    assert payloads_vpn[1]["estat"] == "verd"
+    assert payloads_vpn[1]["incidencies"] == []
+
+    for servei in SERVEIS:
+        assert entorn["collectors"][servei].call_count == 2
+        assert entorn["avaluadors"][servei].call_count == 2
+
+    assert entorn["publicar_servei"].call_count == 12
+    assert entorn["publicar_global"].call_count == 4

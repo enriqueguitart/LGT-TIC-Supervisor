@@ -138,3 +138,53 @@ class EvaluationSummary:
     available: bool
 
     incidents: tuple[Incident, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceEvaluation:
+    """Resultat complet de l'avaluació d'un servei."""
+
+    service: str
+    results: tuple[EvaluationResult, ...]
+    summary: EvaluationSummary
+
+    def __post_init__(self) -> None:
+        """Valida el contracte del resultat del servei."""
+
+        if not isinstance(self.service, str):
+            raise TypeError("Identificador de servei no vàlid")
+
+        if not self.service.strip():
+            raise ValueError("Identificador de servei buit")
+
+        if not isinstance(self.results, tuple):
+            raise TypeError("Els resultats han de formar una tupla")
+
+        if any(
+            not isinstance(result, EvaluationResult)
+            for result in self.results
+        ):
+            raise TypeError("Resultat d'avaluació no vàlid")
+
+        if not isinstance(self.summary, EvaluationSummary):
+            raise TypeError("Resum d'avaluació no vàlid")
+
+    @property
+    def severity(self) -> Severity | None:
+        """Retorna la severitat del servei."""
+        return self.summary.severity
+
+    @property
+    def quality(self) -> EvaluationQuality:
+        """Retorna la qualitat de l'avaluació."""
+        return self.summary.quality
+
+    @property
+    def available(self) -> bool:
+        """Indica la disponibilitat del servei."""
+        return self.summary.available
+
+    @property
+    def incidents(self) -> tuple[Incident, ...]:
+        """Retorna les incidències detectades."""
+        return self.summary.incidents
