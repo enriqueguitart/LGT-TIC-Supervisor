@@ -7,6 +7,14 @@ from unittest.mock import Mock
 
 from lgt_tic_supervisor.core.models import Servei
 
+from lgt_tic_supervisor.evaluation.models import (
+    EvaluationResult,
+    EvaluationStatus,
+    Severity,
+)
+from lgt_tic_supervisor.evaluation.summary import build_service_evaluation
+from lgt_tic_supervisor.evaluation.models import EvaluationQuality
+
 from lgt_tic_supervisor.core.services import (
     obtenir_serveis,
     construir_payload_pc_asterix,
@@ -28,6 +36,19 @@ from lgt_tic_supervisor.core.supervisor import (
 )
 
 
+def avaluacio_comuna(severitat=Severity.NORMAL):
+    return build_service_evaluation(
+        service="prova",
+        results=(EvaluationResult(
+            metric="prova",
+            value=42,
+            status=EvaluationStatus.EVALUATED,
+            severity=severitat,
+        ),),
+        available=True,
+    )
+
+
 def test_cataleg_serveis():
     serveis = obtenir_serveis()
 
@@ -41,7 +62,7 @@ def test_cataleg_serveis():
     )
 
     assert all(callable(s.collector) for s in serveis)
-    assert all(callable(s.avaluador) for s in serveis)
+    assert all(s.avaluador.__name__.startswith("avaluar_complet_") for s in serveis)
     assert all(callable(s.discovery) for s in serveis)
 
     assert all(s.constructor_payload is None for s in serveis[:-1])
@@ -116,7 +137,8 @@ def test_executar_servei_estandard(monkeypatch):
     }
 
     collector = Mock(return_value=dades)
-    avaluador = Mock(return_value=avaluacio)
+    comu = avaluacio_comuna()
+    avaluador = Mock(return_value=(comu, avaluacio))
     discovery = Mock()
     publicar = Mock()
 
@@ -134,7 +156,9 @@ def test_executar_servei_estandard(monkeypatch):
         discovery=discovery,
     )
 
-    estat = executar_servei(servei, config)
+    evaluation, estat = executar_servei(servei, config)
+
+    assert evaluation is comu
 
     assert estat == "verd"
 
@@ -148,6 +172,10 @@ def test_executar_servei_estandard(monkeypatch):
             "incidencies": [],
             "metriques": {"valor": 42},
             "dades": {"valor": 42},
+            "severitat": 0,
+            "qualitat": "GOOD",
+            "disponible": True,
+            "incidencies_comunes": [],
         },
     )
 
@@ -159,6 +187,7 @@ def test_executar_servei_payload_propi(monkeypatch):
     config = {}
 
     avaluacio = {"estat": "groc"}
+    comu = avaluacio_comuna(Severity.LOW)
 
     payload = {
         "estat": "groc",
@@ -178,12 +207,14 @@ def test_executar_servei_payload_propi(monkeypatch):
         nom="Servei de prova",
         fitxer_config="prova.yaml",
         collector=Mock(return_value=dades),
-        avaluador=Mock(return_value=avaluacio),
+        avaluador=Mock(return_value=(comu, avaluacio)),
         discovery=Mock(),
         constructor_payload=constructor,
     )
 
-    estat = executar_servei(servei, config)
+    evaluation, estat = executar_servei(servei, config)
+
+    assert evaluation is comu
 
     assert estat == "groc"
 
@@ -194,8 +225,18 @@ def test_executar_servei_payload_propi(monkeypatch):
 
     publicar.assert_called_once_with(
         "prova",
-        payload,
+        {
+            **payload,
+            "severitat": 1,
+            "qualitat": "GOOD",
+            "disponible": True,
+            "incidencies_comunes": [
+                {"nivell": 1, "missatge": "prova: LOW", "metrica": "prova"},
+            ],
+        },
     )
+
+    assert payload == {"estat": "groc", "valor_especific": 42}
 
 
 @pytest.fixture
@@ -203,11 +244,11 @@ def servei_simulat(monkeypatch):
     collector = Mock(return_value={"valor": 42})
 
     avaluador = Mock(
-        return_value={
+        return_value=(avaluacio_comuna(), {
             "estat": "verd",
             "incidencies": [],
             "metriques": {},
-        }
+        })
     )
 
     constructor = Mock(return_value={"estat": "verd"})
@@ -247,7 +288,13 @@ def test_executar_servei_error_adquisicio(
 
     servei.collector.side_effect = error
 
-    assert executar_servei(servei, {}) == "vermell"
+    evaluation, estat = executar_servei(servei, {})
+    assert evaluation.service == servei.id
+    assert evaluation.available is False
+    assert evaluation.severity is None
+    assert evaluation.quality is EvaluationQuality.INSUFFICIENT
+    assert evaluation.incidents == ()
+    assert estat == "vermell"
 
     servei.avaluador.assert_not_called()
     servei.constructor_payload.assert_not_called()
@@ -261,7 +308,13 @@ def test_executar_servei_error_avaluacio(
 
     servei.avaluador.side_effect = ValueError("Error simulat")
 
-    assert executar_servei(servei, {}) == "vermell"
+    evaluation, estat = executar_servei(servei, {})
+    assert evaluation.service == servei.id
+    assert evaluation.available is False
+    assert evaluation.severity is None
+    assert evaluation.quality is EvaluationQuality.INSUFFICIENT
+    assert evaluation.incidents == ()
+    assert estat == "vermell"
 
     servei.constructor_payload.assert_not_called()
     publicar.assert_not_called()
@@ -281,9 +334,15 @@ def test_executar_servei_estat_invalid(
 ):
     servei, publicar = servei_simulat
 
-    servei.avaluador.return_value = avaluacio
+    servei.avaluador.return_value = (avaluacio_comuna(), avaluacio)
 
-    assert executar_servei(servei, {}) == "vermell"
+    evaluation, estat = executar_servei(servei, {})
+    assert evaluation.service == servei.id
+    assert evaluation.available is False
+    assert evaluation.severity is None
+    assert evaluation.quality is EvaluationQuality.INSUFFICIENT
+    assert evaluation.incidents == ()
+    assert estat == "vermell"
 
     servei.constructor_payload.assert_not_called()
     publicar.assert_not_called()
@@ -299,11 +358,14 @@ def test_executar_servei_error_payload(
 ):
     servei, publicar = servei_simulat
 
-    servei.avaluador.return_value["estat"] = estat
+    comu, legacy = servei.avaluador.return_value
+    legacy["estat"] = estat
 
     servei.constructor_payload.side_effect = RuntimeError("Error simulat")
 
-    assert executar_servei(servei, {}) == estat
+    evaluation, estat_legacy = executar_servei(servei, {})
+    assert evaluation is comu
+    assert estat_legacy == estat
 
     publicar.assert_not_called()
 
@@ -318,12 +380,15 @@ def test_executar_servei_error_publicacio(
 ):
     servei, publicar = servei_simulat
 
-    servei.avaluador.return_value["estat"] = estat
+    comu, legacy = servei.avaluador.return_value
+    legacy["estat"] = estat
     servei.constructor_payload.return_value["estat"] = estat
 
     publicar.side_effect = RuntimeError("Broker no disponible")
 
-    assert executar_servei(servei, {}) == estat
+    evaluation, estat_legacy = executar_servei(servei, {})
+    assert evaluation is comu
+    assert estat_legacy == estat
 
     publicar.assert_called_once()
 
@@ -477,3 +542,132 @@ def test_payload_pc_asterix_no_modifica_dades():
 
     assert dades == dades_originals
     assert avaluacio == avaluacio_original
+
+
+@pytest.mark.parametrize("configuracio_absent", (False, True))
+def test_cicle_model_comu(servei_simulat, monkeypatch, configuracio_absent):
+    from dataclasses import replace
+    from time import monotonic
+
+    from lgt_tic_supervisor.core.supervisor import executar_cicle
+
+    servei, _ = servei_simulat
+    comu = avaluacio_comuna(Severity.LOW)
+    servei.avaluador.return_value = (
+        comu,
+        {"estat": "vermell", "incidencies": [], "metriques": {}},
+    )
+    inaccessible = replace(servei, id="absent")
+    publicar = Mock()
+    monkeypatch.setattr(
+        "lgt_tic_supervisor.core.supervisor.publicar_global",
+        publicar,
+    )
+
+    serveis = (servei, inaccessible) if configuracio_absent else (servei,)
+    resum = executar_cicle(
+        serveis,
+        {servei.id: {}},
+        monotonic(),
+    )
+
+    assert resum.severity is Severity.LOW
+    assert resum.quality is (
+        EvaluationQuality.PARTIAL if configuracio_absent else EvaluationQuality.GOOD
+    )
+    assert resum.available is not configuracio_absent
+    assert resum.incidents == comu.incidents
+    payload = publicar.call_args_list[0].args[1]
+    assert payload["estat"] == "vermell"
+    assert payload["severitat"] == 1
+    assert payload["qualitat"] == ("PARTIAL" if configuracio_absent else "GOOD")
+    assert payload["disponible"] is not configuracio_absent
+    assert payload["incidencies"] == [
+        {"servei": "prova", "nivell": 1, "missatge": "prova: LOW", "metrica": "prova"},
+    ]
+    servei.collector.assert_called_once()
+    servei.avaluador.assert_called_once()
+
+
+def test_publicacio_avaluacio_insuficient(servei_simulat):
+    servei, publicar = servei_simulat
+
+    comu = build_service_evaluation(
+        service=servei.id,
+        results=(),
+        available=False,
+    )
+    servei.avaluador.return_value = (comu, {"estat": "vermell"})
+    servei.constructor_payload.return_value = {"estat": "vermell"}
+
+    evaluation, estat = executar_servei(servei, {})
+
+    assert evaluation is comu
+    assert estat == "vermell"
+    publicar.assert_called_once_with(
+        servei.id,
+        {
+            "estat": "vermell",
+            "severitat": None,
+            "qualitat": "INSUFFICIENT",
+            "disponible": False,
+            "incidencies_comunes": [],
+        },
+    )
+
+
+def test_cicle_incidencies_serveis(servei_simulat, monkeypatch):
+    from dataclasses import replace
+    from time import monotonic
+
+    from lgt_tic_supervisor.core.supervisor import executar_cicle
+
+    servei, _ = servei_simulat
+    comu = avaluacio_comuna(Severity.MEDIUM)
+    legacy = {"estat": "groc"}
+    servei.avaluador.return_value = (comu, legacy)
+
+    altre = replace(
+        servei,
+        id="altre",
+        avaluador=Mock(return_value=(replace(comu, service="altre"), legacy)),
+    )
+
+    publicar = Mock()
+    monkeypatch.setattr(
+        "lgt_tic_supervisor.core.supervisor.publicar_global",
+        publicar,
+    )
+
+    resum = executar_cicle((servei, altre), {"prova": {}, "altre": {}}, monotonic())
+
+    assert len(resum.incidents) == 2
+    payload = publicar.call_args_list[0].args[1]
+    assert payload["incidencies"] == [
+        {"servei": nom, "nivell": 2, "missatge": "prova: MEDIUM", "metrica": "prova"}
+        for nom in ("prova", "altre")
+    ]
+
+
+def test_cicle_buit(monkeypatch):
+    from time import monotonic
+    from lgt_tic_supervisor.core.supervisor import executar_cicle
+
+    publicar = Mock()
+    monkeypatch.setattr(
+        "lgt_tic_supervisor.core.supervisor.publicar_global",
+        publicar,
+    )
+
+    resum = executar_cicle((), {}, monotonic())
+
+    assert resum.severity is None
+    assert resum.quality is EvaluationQuality.INSUFFICIENT
+    assert resum.available is False
+    assert resum.incidents == ()
+    payload = publicar.call_args_list[0].args[1]
+    assert payload["estat"] == "verd"
+    assert payload["severitat"] is None
+    assert payload["qualitat"] == "INSUFFICIENT"
+    assert payload["disponible"] is False
+    assert payload["incidencies"] == []

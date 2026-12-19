@@ -36,6 +36,23 @@ from lgt_tic_supervisor.evaluators.pc_asterix_temperatures import (
     convertir_temperatures_legacy,
 )
 
+def avaluar_complet_pc(
+    dades: object,
+    config: dict,
+    *,
+    now: datetime | None = None,
+) -> tuple[ServiceEvaluation, dict]:
+    """Retorna l'avaluació comuna i el resultat legacy."""
+
+    resultat = _avaluar_pc_complet(
+        dades,
+        config,
+        now=now,
+    )
+
+    return resultat.evaluation, convertir_pc_legacy(resultat)
+
+
 def avaluar_pc(
     dades: object,
     config: dict,
@@ -44,13 +61,13 @@ def avaluar_pc(
 ) -> dict:
     """Avalua PC Asterix i retorna el contracte legacy."""
 
-    resultat = _avaluar_pc_complet(
+    _, legacy = avaluar_complet_pc(
         dades,
         config,
         now=now,
     )
 
-    return convertir_pc_legacy(resultat)
+    return legacy
 
 
 

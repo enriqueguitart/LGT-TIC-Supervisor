@@ -465,8 +465,10 @@ def _estat_legacy_contenidor(
     return to_legacy_severity(max(severitats))
 
 
-def avaluar_docker(dades, config):
-    """Adapta l'avaluació Docker al contracte antic."""
+def avaluar_complet_docker(
+    dades, config,
+) -> tuple[ServiceEvaluation, dict]:
+    """Retorna l’avaluació comuna i el resultat legacy."""
 
     evaluation = avaluar_servei_docker(dades, config)
 
@@ -540,8 +542,17 @@ def avaluar_docker(dades, config):
 
             metriques["contenidors"] = contenidors_metriques
 
-    return to_legacy_evaluation(
+    legacy = to_legacy_evaluation(
         evaluation,
         metrics=metriques,
     )
 
+    return evaluation, legacy
+
+
+def avaluar_docker(dades, config):
+    """Retorna l'avaluació compatible amb el Supervisor actual."""
+
+    _, legacy = avaluar_complet_docker(dades, config)
+
+    return legacy

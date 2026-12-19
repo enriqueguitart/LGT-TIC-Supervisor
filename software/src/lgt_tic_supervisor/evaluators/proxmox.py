@@ -88,7 +88,9 @@ def valor_numeric(valor):
     return valor
 
 
-def _avaluar_proxmox(dades, config):
+def avaluar_complet_proxmox(
+    dades, config,
+) -> tuple[ServiceEvaluation, dict]:
     """Genera l'avaluació comuna i les mètriques legacy."""
 
     cfg = config["metriques"]
@@ -317,7 +319,7 @@ def _avaluar_proxmox(dades, config):
 def avaluar_servei_proxmox(dades, config) -> ServiceEvaluation:
     """Retorna l'avaluació segons el model comú."""
 
-    evaluation, _ = _avaluar_proxmox(dades, config)
+    evaluation, _ = avaluar_complet_proxmox(dades, config)
 
     return evaluation
 
@@ -325,6 +327,6 @@ def avaluar_servei_proxmox(dades, config) -> ServiceEvaluation:
 def avaluar_proxmox(dades, config):
     """Retorna l'avaluació compatible amb el Supervisor actual."""
 
-    _, legacy = _avaluar_proxmox(dades, config)
+    _, legacy = avaluar_complet_proxmox(dades, config)
 
     return legacy

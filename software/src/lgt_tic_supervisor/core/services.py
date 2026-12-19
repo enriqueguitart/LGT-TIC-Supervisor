@@ -14,12 +14,12 @@ from lgt_tic_supervisor.collectors.rre import recollir_rre
 from lgt_tic_supervisor.collectors.vpn import recollir_vpn
 from lgt_tic_supervisor.collectors.pc_asterix import recollir_pc
 
-from lgt_tic_supervisor.evaluators.proxmox import avaluar_proxmox
-from lgt_tic_supervisor.evaluators.docker import avaluar_docker
-from lgt_tic_supervisor.evaluators.zfs import avaluar_zfs
-from lgt_tic_supervisor.evaluators.rre import avaluar_rre
-from lgt_tic_supervisor.evaluators.vpn import avaluar_vpn
-from lgt_tic_supervisor.evaluators.pc_asterix import avaluar_pc
+from lgt_tic_supervisor.evaluators.proxmox import avaluar_complet_proxmox
+from lgt_tic_supervisor.evaluators.docker import avaluar_complet_docker
+from lgt_tic_supervisor.evaluators.zfs import avaluar_complet_zfs
+from lgt_tic_supervisor.evaluators.rre import avaluar_complet_rre
+from lgt_tic_supervisor.evaluators.vpn import avaluar_complet_vpn
+from lgt_tic_supervisor.evaluators.pc_asterix import avaluar_complet_pc
 
 from lgt_tic_supervisor.publishers.proxmox_discovery import (
     publicar_discovery_proxmox,
@@ -70,7 +70,7 @@ def obtenir_serveis() -> tuple[Servei, ...]:
             nom="Proxmox",
             fitxer_config="proxmox.yaml",
             collector=recollir_proxmox,
-            avaluador=avaluar_proxmox,
+            avaluador=avaluar_complet_proxmox,
             discovery=publicar_discovery_proxmox,
         ),
         Servei(
@@ -78,7 +78,7 @@ def obtenir_serveis() -> tuple[Servei, ...]:
             nom="Docker",
             fitxer_config="docker.yaml",
             collector=recollir_docker,
-            avaluador=avaluar_docker,
+            avaluador=avaluar_complet_docker,
             discovery=publicar_discovery_docker,
         ),
         Servei(
@@ -86,7 +86,7 @@ def obtenir_serveis() -> tuple[Servei, ...]:
             nom="ZFS",
             fitxer_config="zfs.yaml",
             collector=recollir_zfs,
-            avaluador=avaluar_zfs,
+            avaluador=avaluar_complet_zfs,
             discovery=publicar_discovery_zfs,
         ),
         Servei(
@@ -94,7 +94,7 @@ def obtenir_serveis() -> tuple[Servei, ...]:
             nom="RRE",
             fitxer_config="rre.yaml",
             collector=recollir_rre,
-            avaluador=avaluar_rre,
+            avaluador=avaluar_complet_rre,
             discovery=publicar_discovery_rre,
         ),
         Servei(
@@ -102,7 +102,7 @@ def obtenir_serveis() -> tuple[Servei, ...]:
             nom="VPN",
             fitxer_config="vpn.yaml",
             collector=recollir_vpn,
-            avaluador=avaluar_vpn,
+            avaluador=avaluar_complet_vpn,
             discovery=publicar_discovery_vpn,
         ),
         Servei(
@@ -110,7 +110,7 @@ def obtenir_serveis() -> tuple[Servei, ...]:
             nom="PC Asterix",
             fitxer_config="pc-asterix.yaml",
             collector=recollir_pc,
-            avaluador=avaluar_pc,
+            avaluador=avaluar_complet_pc,
             discovery=publicar_discovery_pc_asterix,
             constructor_payload=construir_payload_pc_asterix,
         ),

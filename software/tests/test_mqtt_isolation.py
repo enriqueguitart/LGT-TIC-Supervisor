@@ -8,6 +8,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from lgt_tic_supervisor.evaluation.models import (
+    EvaluationResult,
+    EvaluationStatus,
+    Severity,
+)
+from lgt_tic_supervisor.evaluation.summary import build_service_evaluation
+
 from lgt_tic_supervisor.publishers import mqtt as publisher
 
 
@@ -102,7 +109,19 @@ def test_cicle_complet(monkeypatch, client_mqtt):
             avaluacio["informacio"] = {}
 
         collector = Mock(return_value=dades)
-        avaluador = Mock(return_value=avaluacio)
+        avaluador = Mock(return_value=(
+            build_service_evaluation(
+                service=servei,
+                results=(EvaluationResult(
+                    metric="prova",
+                    value=0,
+                    status=EvaluationStatus.EVALUATED,
+                    severity=Severity.NORMAL,
+                ),),
+                available=True,
+            ),
+            avaluacio,
+        ))
 
         monkeypatch.setattr(
             cataleg,
@@ -112,7 +131,7 @@ def test_cicle_complet(monkeypatch, client_mqtt):
 
         monkeypatch.setattr(
             cataleg,
-            f"avaluar_{nom_funcio}",
+            f"avaluar_complet_{nom_funcio}",
             avaluador,
         )
 
@@ -185,8 +204,18 @@ def test_cicle_complet(monkeypatch, client_mqtt):
 
         assert payload["estat"] == "verd"
         assert "timestamp" in payload
+        assert payload["severitat"] == 0
+        assert payload["qualitat"] == "GOOD"
+        assert payload["disponible"] is True
+        assert payload["incidencies_comunes"] == []
 
-    assert payloads[f"{TOPIC_BASE}/estat"]["estat"] == "verd"
+    global_payload = payloads[f"{TOPIC_BASE}/estat"]
+    assert global_payload["estat"] == "verd"
+    assert global_payload["severitat"] == 0
+    assert global_payload["qualitat"] == "GOOD"
+    assert global_payload["disponible"] is True
+    assert global_payload["incidencies"] == []
+    assert "timestamp" in global_payload
     assert payloads[f"{TOPIC_BASE}/uptime"]["uptime_s"] >= 0
 
     # Identificador MQTT exclusiu de desenvolupament.
@@ -443,10 +472,9 @@ def test_pc_mqtt_publicacio_real(
     dades = dades_pc_mqtt(cpu=cpu)
     servei.collector.return_value = dades
 
-    assert motor.executar_servei(
-        servei,
-        config,
-    ) == estat
+    evaluation, estat_legacy = motor.executar_servei(servei, config)
+    assert evaluation.service == servei.id
+    assert estat_legacy == estat
 
     servei.collector.assert_called_once()
     servei.discovery.assert_not_called()
@@ -477,9 +505,21 @@ def test_pc_mqtt_publicacio_real(
         "informacio",
         "kopia",
         "timestamp",
+        "severitat",
+        "qualitat",
+        "disponible",
+        "incidencies_comunes",
     }
 
     assert payload["estat"] == estat
+    assert payload["severitat"] == (
+        evaluation.severity.value if evaluation.severity is not None else None
+    )
+    assert payload["qualitat"] == evaluation.quality.name
+    assert payload["disponible"] is evaluation.available
+    assert payload["incidencies_comunes"] == [
+        incident.to_dict() for incident in evaluation.incidents
+    ]
     assert payload["kopia"] == dades["kopia"]
 
     timestamp = datetime.fromisoformat(
@@ -538,10 +578,9 @@ def test_pc_mqtt_component_absent(
 
     servei.collector.return_value = dades
 
-    assert motor.executar_servei(
-        servei,
-        config,
-    ) == "vermell"
+    evaluation, estat_legacy = motor.executar_servei(servei, config)
+    assert evaluation.service == servei.id
+    assert estat_legacy == "vermell"
 
     client.publish.assert_called_once()
 
@@ -600,10 +639,9 @@ def test_pc_mqtt_kopia_invalida(
 
     servei.collector.return_value = dades
 
-    assert motor.executar_servei(
-        servei,
-        config,
-    ) == "vermell"
+    evaluation, estat_legacy = motor.executar_servei(servei, config)
+    assert evaluation.service == servei.id
+    assert estat_legacy == "vermell"
 
     client.publish.assert_called_once()
 
@@ -671,16 +709,14 @@ def test_pc_mqtt_recuperacio(
         ]
 
     # Primer cicle: error MQTT.
-    assert motor.executar_servei(
-        servei,
-        config,
-    ) == estat
+    evaluation, estat_legacy = motor.executar_servei(servei, config)
+    assert evaluation.service == servei.id
+    assert estat_legacy == estat
 
     # Segon cicle: recuperació MQTT.
-    assert motor.executar_servei(
-        servei,
-        config,
-    ) == estat
+    evaluation, estat_legacy = motor.executar_servei(servei, config)
+    assert evaluation.service == servei.id
+    assert estat_legacy == estat
 
     assert servei.collector.call_count == 2
     assert constructor.call_count == 2

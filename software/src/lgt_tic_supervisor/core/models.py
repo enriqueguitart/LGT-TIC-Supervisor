@@ -4,6 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from lgt_tic_supervisor.evaluation.models import ServiceEvaluation
+
 
 type Dades = dict[str, Any]
 type Configuracio = dict[str, Any]
@@ -11,7 +13,8 @@ type Avaluacio = dict[str, Any]
 type Payload = dict[str, Any]
 
 type Collector = Callable[[], Dades]
-type Avaluador = Callable[[Dades, Configuracio], Avaluacio]
+type ResultatAvaluacio = tuple[ServiceEvaluation, Avaluacio]
+type Avaluador = Callable[[Dades, Configuracio], ResultatAvaluacio]
 type Discovery = Callable[[], None]
 type ConstructorPayload = Callable[[Dades, Avaluacio], Payload]
 

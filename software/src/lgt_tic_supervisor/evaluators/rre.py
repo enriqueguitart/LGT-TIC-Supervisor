@@ -304,13 +304,13 @@ def avaluar_servei_rre(
     )
 
 
-def avaluar_rre(
+def avaluar_complet_rre(
     dades,
     config,
     *,
     now: datetime | None = None,
-):
-    """Adapta l'avaluació RRE al contracte antic."""
+) -> tuple[ServiceEvaluation, dict]:
+    """Retorna l'avaluació comuna i el resultat legacy."""
 
     evaluation = avaluar_servei_rre(
         dades,
@@ -402,5 +402,22 @@ def avaluar_rre(
         "unitat": None,
         "estat": estat,
     }
+
+    return evaluation, legacy
+
+
+def avaluar_rre(
+    dades,
+    config,
+    *,
+    now: datetime | None = None,
+):
+    """Retorna l'avaluació compatible amb el Supervisor actual."""
+
+    _, legacy = avaluar_complet_rre(
+        dades,
+        config,
+        now=now,
+    )
 
     return legacy

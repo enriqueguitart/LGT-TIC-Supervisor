@@ -6,6 +6,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from lgt_tic_supervisor.evaluation.models import (
+    EvaluationResult,
+    EvaluationStatus,
+    Severity,
+)
+from lgt_tic_supervisor.evaluation.summary import build_service_evaluation
+
 from lgt_tic_supervisor.configuration.loader import (
     ErrorConfiguracio,
 )
@@ -73,7 +80,19 @@ def entorn_simulat(monkeypatch):
             avaluacio["informacio"] = {}
 
         collectors[servei] = Mock(return_value=dades)
-        avaluadors[servei] = Mock(return_value=avaluacio)
+        avaluadors[servei] = Mock(return_value=(
+            build_service_evaluation(
+                service=servei,
+                results=(EvaluationResult(
+                    metric="prova",
+                    value=0,
+                    status=EvaluationStatus.EVALUATED,
+                    severity=Severity.NORMAL,
+                ),),
+                available=True,
+            ),
+            avaluacio,
+        ))
 
         monkeypatch.setattr(
             cataleg,
@@ -83,7 +102,7 @@ def entorn_simulat(monkeypatch):
 
         monkeypatch.setattr(
             cataleg,
-            f"avaluar_{nom}",
+            f"avaluar_complet_{nom}",
             avaluadors[servei],
         )
 
@@ -596,14 +615,14 @@ def entorn_vpn_real(entorn_simulat, monkeypatch):
     """Utilitza l'avaluador VPN real dins del nucli."""
 
     from lgt_tic_supervisor.evaluators.vpn import (
-        avaluar_vpn,
+        avaluar_complet_vpn,
     )
 
-    avaluador = Mock(wraps=avaluar_vpn)
+    avaluador = Mock(wraps=avaluar_complet_vpn)
 
     monkeypatch.setattr(
         cataleg,
-        "avaluar_vpn",
+        "avaluar_complet_vpn",
         avaluador,
     )
 
@@ -942,14 +961,14 @@ def entorn_pc_real(entorn_simulat, monkeypatch):
     """Executa l'avaluador PC real dins del Supervisor."""
 
     from lgt_tic_supervisor.evaluators.pc_asterix import (
-        avaluar_pc,
+        avaluar_complet_pc,
     )
 
-    avaluador = Mock(wraps=avaluar_pc)
+    avaluador = Mock(wraps=avaluar_complet_pc)
 
     monkeypatch.setattr(
         cataleg,
-        "avaluar_pc",
+        "avaluar_complet_pc",
         avaluador,
     )
 
@@ -1050,6 +1069,10 @@ def test_integracio_pc_severitats(
         "metriques",
         "informacio",
         "kopia",
+        "severitat",
+        "qualitat",
+        "disponible",
+        "incidencies_comunes",
     }
 
     assert payload["metriques"][

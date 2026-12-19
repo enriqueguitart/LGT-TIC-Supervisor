@@ -212,8 +212,10 @@ def avaluar_servei_vpn(
     )
 
 
-def avaluar_vpn(dades, config):
-    """Adapta l'avaluació VPN al contracte antic."""
+def avaluar_complet_vpn(
+    dades, config,
+) -> tuple[ServiceEvaluation, dict]:
+    """Retorna l’avaluació comuna i el resultat legacy."""
 
     evaluation = avaluar_servei_vpn(
         dades,
@@ -273,7 +275,17 @@ def avaluar_vpn(dades, config):
         "estat": estat,
     }
 
-    return to_legacy_evaluation(
+    legacy = to_legacy_evaluation(
         evaluation,
         metrics=metriques,
     )
+
+    return evaluation, legacy
+
+
+def avaluar_vpn(dades, config):
+    """Retorna l'avaluació compatible amb el Supervisor actual."""
+
+    _, legacy = avaluar_complet_vpn(dades, config)
+
+    return legacy
