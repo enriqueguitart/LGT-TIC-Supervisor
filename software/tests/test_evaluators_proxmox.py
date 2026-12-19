@@ -131,3 +131,72 @@ def test_memoria_node_avaluada(config, dades, memoria, esperat):
     assert metrica["estat"] == esperat
     assert metrica["valor"] == memoria
     assert resultat["estat"] == esperat
+
+
+from lgt_tic_supervisor.evaluators.proxmox import (
+    avaluar_servei_proxmox,
+)
+from lgt_tic_supervisor.evaluation.models import (
+    EvaluationQuality,
+    Severity,
+)
+
+
+@pytest.mark.parametrize(
+    "cpu, severitat",
+    [
+        (50, Severity.NORMAL),
+        (80, Severity.LOW),
+        (90, Severity.MEDIUM),
+        (95, Severity.HIGH),
+        (99, Severity.CRITICAL),
+    ],
+)
+def test_model_comu_cinc_nivells(config, dades, cpu, severitat):
+    dades["nodes"]["pve01"]["cpu_pct"] = cpu
+
+    resultat = avaluar_servei_proxmox(dades, config)
+
+    assert resultat.severity is severitat
+    assert resultat.quality is EvaluationQuality.GOOD
+
+
+def test_storage_deshabilitat(config, dades):
+    dades["nodes"]["pve01"]["storages"] = [
+        {
+            "nom": "local",
+            "enabled": False,
+            "active": False,
+            "us_pct": 100,
+        },
+    ]
+
+    resultat = avaluar_proxmox(dades, config)
+
+    assert resultat["estat"] == "verd"
+    assert resultat["incidencies"] == []
+    assert (
+        resultat["metriques"]["pve01"]["disc"]["local"]["estat"]
+        == "none"
+    )
+
+
+def test_qualitat_dada_invalida(config, dades):
+    dades["nodes"]["pve01"]["cpu_pct"] = None
+
+    resultat = avaluar_servei_proxmox(dades, config)
+
+    assert resultat.quality is EvaluationQuality.PARTIAL
+    assert resultat.severity is Severity.NORMAL
+    assert avaluar_proxmox(dades, config)["estat"] == "vermell"
+
+
+def test_absencia_nodes(config):
+    dades = {"nodes": {}}
+
+    resultat = avaluar_servei_proxmox(dades, config)
+
+    assert not resultat.available
+    assert resultat.severity is None
+    assert resultat.quality is EvaluationQuality.INSUFFICIENT
+    assert avaluar_proxmox(dades, config)["estat"] == "vermell"

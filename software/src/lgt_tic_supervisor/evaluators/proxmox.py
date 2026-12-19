@@ -1,342 +1,330 @@
-def avaluar_proxmox(dades, config):
-    """Avalua les dades de Proxmox segons la configuració."""
+"""Avaluació de Proxmox mitjançant el model comú."""
 
-    estat_global = "verd"
-    incidencies = []
-    resultats = {}
+from dataclasses import replace
+from math import isfinite
 
-    def estat_per_llindar(valor, configuracio):
-        """Retorna verd, groc o vermell segons els llindars."""
-        if valor >= configuracio["critic"]:
-            return "vermell"
+from lgt_tic_supervisor.evaluation.evaluator import Evaluator
+from lgt_tic_supervisor.evaluation.models import (
+    EvaluationStatus,
+    ServiceEvaluation,
+    Severity,
+)
+from lgt_tic_supervisor.evaluation.rules import (
+    DiscreteValue,
+    EvaluationRule,
+    RuleType,
+    Threshold,
+)
+from lgt_tic_supervisor.evaluation.summary import (
+    build_service_evaluation,
+)
+from lgt_tic_supervisor.evaluation.compatibility import (
+    to_legacy_evaluation,
+    to_legacy_metric_state,
+)
 
-        if valor >= configuracio["avis"]:
-            return "groc"
 
-        return "verd"
-
-    def formatar_uptime(segons):
-        """Converteix segons a dies, hores i minuts."""
-        segons = int(segons)
-
-        dies, restant = divmod(segons, 86400)
-        hores, restant = divmod(restant, 3600)
-        minuts, _ = divmod(restant, 60)
-
-        return f"{dies}d {hores}h {minuts}m"
-
-    def marcar(nivell, missatge):
-        nonlocal estat_global
-
-        prioritats = {
-            "verd": 0,
-            "groc": 1,
-            "vermell": 2,
-        }
-
-        if prioritats[nivell] > prioritats[estat_global]:
-            estat_global = nivell
-
-        incidencies.append(
-            {
-                "nivell": nivell,
-                "missatge": missatge,
-            }
-        )
+def construir_regles_proxmox(config):
+    """Construeix les regles d'avaluació de Proxmox."""
 
     metriques = config["metriques"]
+    regles = []
 
-    for node_name, node in dades["nodes"].items():
+    for nom in ("cpu", "memoria", "temperatura", "disc"):
+        cfg = metriques[nom]
+
+        regles.append(
+            EvaluationRule(
+                rule_id=f"proxmox.{nom}",
+                metric=f"proxmox.{nom}",
+                rule_type=RuleType.UPPER,
+                thresholds=tuple(
+                    Threshold(nivell, cfg[nivell.name.lower()])
+                    for nivell in Severity
+                    if nivell is not Severity.NORMAL
+                ),
+            )
+        )
+
+    for nom, severitat in (
+        ("estat_node", Severity.CRITICAL),
+        ("estat_vm_ct", Severity.HIGH),
+        ("estat_storage", Severity.HIGH),
+    ):
+        regles.append(
+            EvaluationRule(
+                rule_id=f"proxmox.{nom}",
+                metric=f"proxmox.{nom}",
+                rule_type=RuleType.DISCRETE,
+                discrete_values=(
+                    DiscreteValue(True, Severity.NORMAL),
+                    DiscreteValue(False, severitat),
+                ),
+            )
+        )
+
+    return tuple(regles)
+
+
+def formatar_uptime(segons):
+    """Converteix segons a dies, hores i minuts."""
+
+    dies, restant = divmod(int(segons), 86400)
+    hores, restant = divmod(restant, 3600)
+    minuts, _ = divmod(restant, 60)
+
+    return f"{dies}d {hores}h {minuts}m"
+
+
+def valor_numeric(valor):
+    """Retorna un valor numèric finit o None."""
+
+    if type(valor) not in (int, float):
+        return None
+
+    if not isfinite(valor):
+        return None
+
+    return valor
+
+
+def _avaluar_proxmox(dades, config):
+    """Genera l'avaluació comuna i les mètriques legacy."""
+
+    cfg = config["metriques"]
+    motor = Evaluator(construir_regles_proxmox(config))
+
+    resultats = []
+    metriques = {}
+    incidencies_invalides = []
+
+    def avaluar(
+        nom,
+        valor,
+        instancia,
+        missatge,
+        *,
+        unitat=None,
+        aplicable=True,
+    ):
+        resultat = motor.evaluate(
+            f"proxmox.{nom}",
+            valor,
+            instance=instancia,
+            unit=unitat,
+            applicable=aplicable,
+        )
+
+        if resultat.abnormal:
+            resultat = replace(resultat, message=missatge)
+
+        if resultat.status is EvaluationStatus.INVALID_DATA:
+            incidencies_invalides.append(
+                {
+                    "nivell": "vermell",
+                    "missatge": (f"Dada invàlida: {instancia}/{nom}"),
+                }
+            )
+
+        resultats.append(resultat)
+
+        return resultat
+
+    nodes = dades.get("nodes") if isinstance(dades, dict) else None
+
+    if not isinstance(nodes, dict):
+        nodes = {}
+
+    for node_name, node in nodes.items():
         node_metriques = {}
+        metriques[node_name] = node_metriques
 
-        # ---------------------------------------------------------
-        # ESTAT DEL NODE
-        # ---------------------------------------------------------
+        # Estat del node.
+        if cfg["estat"]["enabled"]:
+            estat = node.get("estat")
 
-        if metriques["estat"]["enabled"]:
-            estat_node = "verd" if node["estat"] == "online" else "vermell"
+            resultat = avaluar(
+                "estat_node",
+                estat == "online" if isinstance(estat, str) and estat else None,
+                node_name,
+                f"Node {node_name} no disponible",
+            )
 
             node_metriques["estat"] = {
-                "valor": node["estat"],
+                "valor": estat,
                 "unitat": None,
-                "estat": estat_node,
+                "estat": to_legacy_metric_state(resultat),
             }
 
-            if estat_node == "vermell":
-                marcar(
-                    "vermell",
-                    f"Node {node_name} no disponible",
-                )
+        # Mètriques numèriques del node.
+        for nom, camp, etiqueta, unitat_default in (
+            ("cpu", "cpu_pct", "CPU", "%"),
+            ("memoria", "memoria_pct", "Memòria", "%"),
+            ("temperatura", "temperatura", "Temperatura", "°C"),
+        ):
+            if not cfg[nom]["enabled"]:
+                continue
 
-        # ---------------------------------------------------------
-        # CPU
-        # ---------------------------------------------------------
+            original = node.get(camp)
+            valor = valor_numeric(original)
+            unitat = cfg[nom].get("unitat", unitat_default)
 
-        if metriques["cpu"]["enabled"]:
-            cpu = node["cpu_pct"]
-            cfg_cpu = metriques["cpu"]
-
-            estat_cpu = estat_per_llindar(
-                cpu,
-                cfg_cpu,
+            resultat = avaluar(
+                nom,
+                valor,
+                node_name,
+                f"{etiqueta} {valor}{unitat}",
+                unitat=unitat,
+                aplicable=not (nom == "temperatura" and original is None),
             )
 
-            node_metriques["cpu"] = {
-                "valor": cpu,
-                "unitat": cfg_cpu.get("unitat", "%"),
-                "estat": estat_cpu,
+            node_metriques[nom] = {
+                "valor": valor,
+                "unitat": unitat,
+                "estat": to_legacy_metric_state(resultat),
             }
 
-            if estat_cpu == "vermell":
-                marcar(
-                    "vermell",
-                    f"CPU {cpu}%",
-                )
-
-            elif estat_cpu == "groc":
-                marcar(
-                    "groc",
-                    f"CPU {cpu}%",
-                )
-
-        # ---------------------------------------------------------
-        # MEMÒRIA
-        # ---------------------------------------------------------
-
-        if metriques["memoria"]["enabled"]:
-            memoria = node["memoria_pct"]
-            cfg_mem = metriques["memoria"]
-
-            estat_memoria = estat_per_llindar(
-                memoria,
-                cfg_mem,
-            )
-
-            node_metriques["memoria"] = {
-                "valor": memoria,
-                "unitat": cfg_mem.get("unitat", "%"),
-                "estat": estat_memoria,
-            }
-
-            if estat_memoria == "vermell":
-                marcar(
-                    "vermell",
-                    f"Memòria {memoria}%",
-                )
-
-            elif estat_memoria == "groc":
-                marcar(
-                    "groc",
-                    f"Memòria {memoria}%",
-                )
-
-        # ---------------------------------------------------------
-        # TEMPERATURA
-        # ---------------------------------------------------------
-
-        if metriques["temperatura"]["enabled"]:
-            temperatura = node["temperatura"]
-            cfg_temp = metriques["temperatura"]
-
-            if temperatura is not None:
-                estat_temperatura = estat_per_llindar(
-                    temperatura,
-                    cfg_temp,
-                )
-
-                node_metriques["temperatura"] = {
-                    "valor": temperatura,
-                    "unitat": cfg_temp.get("unitat", "°C"),
-                    "estat": estat_temperatura,
-                }
-
-                if estat_temperatura == "vermell":
-                    marcar(
-                        "vermell",
-                        f"Temperatura {temperatura}°C",
-                    )
-
-                elif estat_temperatura == "groc":
-                    marcar(
-                        "groc",
-                        f"Temperatura {temperatura}°C",
-                    )
-
-            else:
-                node_metriques["temperatura"] = {
-                    "valor": None,
-                    "unitat": cfg_temp.get("unitat", "°C"),
-                    "estat": "none",
-                }
-
-        # ---------------------------------------------------------
-        # UPTIME
-        # ---------------------------------------------------------
-
-        if metriques["uptime"]["enabled"]:
-            uptime_s = node.get("uptime_s", 0)
+        # Uptime informatiu.
+        if cfg["uptime"]["enabled"]:
+            uptime = valor_numeric(node.get("uptime_s", 0))
 
             node_metriques["uptime"] = {
-                "valor": uptime_s,
-                "valor_formatat": formatar_uptime(uptime_s),
+                "valor": uptime,
+                "valor_formatat": (
+                    formatar_uptime(uptime)
+                    if uptime is not None and uptime >= 0
+                    else None
+                ),
                 "unitat": None,
                 "estat": "none",
             }
 
-        # ---------------------------------------------------------
-        # VM / CT
-        # ---------------------------------------------------------
+        # Màquines virtuals i contenidors.
+        if cfg["vm_ct"]["enabled"]:
+            for tipus, camp in (("vm", "vms"), ("ct", "cts")):
+                recursos = {}
 
-        if metriques["vm_ct"]["enabled"]:
-            cfg_mem = metriques["memoria"]
+                for recurs in node.get(camp, []):
+                    vmid = str(recurs["vmid"])
+                    nom = recurs.get("nom", "")
+                    estat = recurs.get("estat")
+                    memoria = valor_numeric(recurs.get("memoria_pct"))
+                    instancia = f"{node_name}/{tipus}/{vmid}"
+                    etiqueta = f"{tipus.upper()} {vmid} ({nom})"
 
-            vm_metriques = {}
-            ct_metriques = {}
-
-            for vm in node["vms"]:
-                vmid = str(vm["vmid"])
-                estat = vm.get("estat")
-
-                if estat not in ("running", "stopped"):
-                    estat_vm = "vermell"
-
-                    marcar(
-                        "vermell",
-                        (
-                            f"VM {vm['vmid']} "
-                            f"({vm.get('nom', '')}) "
-                            f"en estat anòmal: {estat}"
-                        ),
+                    resultat = avaluar(
+                        "estat_vm_ct",
+                        estat == "running"
+                        if isinstance(estat, str) and estat
+                        else None,
+                        instancia,
+                        f"{etiqueta} en estat anòmal: {estat}",
+                        aplicable=estat != "stopped",
                     )
 
-                elif estat == "running":
-                    estat_vm = "verd"
+                    estat_legacy = to_legacy_metric_state(resultat)
 
-                else:
-                    # VM aturada deliberadament.
-                    estat_vm = "none"
-
-                vm_metriques[vmid] = {
-                    "nom": vm.get("nom", ""),
-                    "valor": estat,
-                    # Memòria informada per Proxmox.
-                    # Mètrica informativa, no avaluada.
-                    "memoria_pct": vm.get("memoria_pct", 0),
-                    "unitat": None,
-                    "estat": estat_vm,
-                }
-
-            for ct in node["cts"]:
-                vmid = str(ct["vmid"])
-                estat = ct.get("estat")
-
-                if estat not in ("running", "stopped"):
-                    estat_ct = "vermell"
-
-                    marcar(
-                        "vermell",
-                        (
-                            f"CT {ct['vmid']} "
-                            f"({ct.get('nom', '')}) "
-                            f"en estat anòmal: {estat}"
-                        ),
-                    )
-
-                elif estat == "running":
-                    memoria = ct.get("memoria_pct", 0)
-                    estat_ct = estat_per_llindar(
-                        memoria,
-                        cfg_mem,
-                    )
-
-                    if estat_ct == "vermell":
-                        marcar(
-                            "vermell",
-                            (
-                                f"CT {ct['vmid']} "
-                                f"({ct.get('nom', '')}) "
-                                f"memòria {memoria}%"
-                            ),
+                    if (
+                        tipus == "ct"
+                        and estat == "running"
+                        and cfg["memoria"]["enabled"]
+                    ):
+                        resultat_memoria = avaluar(
+                            "memoria",
+                            memoria,
+                            instancia,
+                            f"{etiqueta} memòria {memoria}%",
+                            unitat="%",
                         )
 
-                    elif estat_ct == "groc":
-                        marcar(
-                            "groc",
-                            (
-                                f"CT {ct['vmid']} "
-                                f"({ct.get('nom', '')}) "
-                                f"memòria {memoria}%"
-                            ),
-                        )
+                        estat_legacy = to_legacy_metric_state(resultat_memoria)
 
-                else:
-                    # CT aturat deliberadament.
-                    estat_ct = "none"
+                    recursos[vmid] = {
+                        "nom": nom,
+                        "valor": estat,
+                        "memoria_pct": memoria,
+                        "unitat": None,
+                        "estat": estat_legacy,
+                    }
 
-                ct_metriques[vmid] = {
-                    "nom": ct.get("nom", ""),
-                    "valor": estat,
-                    "memoria_pct": ct.get("memoria_pct", 0),
-                    "unitat": None,
-                    "estat": estat_ct,
-                }
+                node_metriques[tipus] = recursos
 
-            node_metriques["vm"] = vm_metriques
-            node_metriques["ct"] = ct_metriques
+        # Emmagatzematge.
+        if cfg["disc"]["enabled"]:
+            storages = {}
+            unitat = cfg["disc"].get("unitat", "%")
 
-        # ---------------------------------------------------------
-        # STORAGES
-        # ---------------------------------------------------------
-
-        if metriques["disc"]["enabled"]:
-            cfg_disc = metriques["disc"]
-            storage_metriques = {}
-
-            for storage in node["storages"]:
+            for storage in node.get("storages", []):
                 nom = storage["nom"]
+                instancia = f"{node_name}/storage/{nom}"
+                enabled = storage.get("enabled")
+                active = storage.get("active")
+                us = valor_numeric(storage.get("us_pct"))
 
-                if storage["enabled"] and not storage["active"]:
-                    estat_storage = "vermell"
+                resultat = avaluar(
+                    "estat_storage",
+                    active if type(enabled) is bool else None,
+                    instancia,
+                    f"Storage {nom} inactiu",
+                    aplicable=enabled is not False,
+                )
 
-                    marcar(
-                        "vermell",
-                        f"Storage {nom} inactiu",
-                    )
-
-                else:
-                    us = storage["us_pct"]
-
-                    estat_storage = estat_per_llindar(
+                if enabled is True and active is True:
+                    resultat = avaluar(
+                        "disc",
                         us,
-                        cfg_disc,
+                        instancia,
+                        f"Storage {nom} al {us}%",
+                        unitat=unitat,
                     )
 
-                    if estat_storage == "vermell":
-                        marcar(
-                            "vermell",
-                            f"Storage {nom} al {us}%",
-                        )
-
-                    elif estat_storage == "groc":
-                        marcar(
-                            "groc",
-                            f"Storage {nom} al {us}%",
-                        )
-
-                storage_metriques[nom] = {
-                    "valor": storage["us_pct"],
-                    "unitat": cfg_disc.get("unitat", "%"),
-                    "estat": estat_storage,
-                    "active": storage["active"],
-                    "enabled": storage["enabled"],
+                storages[nom] = {
+                    "valor": us,
+                    "unitat": unitat,
+                    "estat": to_legacy_metric_state(resultat),
+                    "active": active,
+                    "enabled": enabled,
                 }
 
-            node_metriques["disc"] = storage_metriques
+            node_metriques["disc"] = storages
 
-        resultats[node_name] = node_metriques
+    evaluation = build_service_evaluation(
+        service="proxmox",
+        results=resultats,
+        available=bool(nodes),
+    )
 
-    return {
-        "estat": estat_global,
-        "incidencies": incidencies,
-        "metriques": resultats,
-    }
+    legacy = to_legacy_evaluation(
+        evaluation,
+        metrics=metriques,
+    )
+
+    if incidencies_invalides:
+        legacy["incidencies"].extend(incidencies_invalides)
+        legacy["estat"] = "vermell"
+
+    if not nodes:
+        legacy["incidencies"].append(
+            {
+                "nivell": "vermell",
+                "missatge": "No hi ha nodes Proxmox disponibles",
+            }
+        )
+
+    return evaluation, legacy
+
+
+def avaluar_servei_proxmox(dades, config) -> ServiceEvaluation:
+    """Retorna l'avaluació segons el model comú."""
+
+    evaluation, _ = _avaluar_proxmox(dades, config)
+
+    return evaluation
+
+
+def avaluar_proxmox(dades, config):
+    """Retorna l'avaluació compatible amb el Supervisor actual."""
+
+    _, legacy = _avaluar_proxmox(dades, config)
+
+    return legacy
