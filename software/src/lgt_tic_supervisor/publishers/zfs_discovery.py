@@ -1,19 +1,20 @@
+from lgt_tic_supervisor.publishers.discovery_common import sensors_comuns
 from lgt_tic_supervisor.publishers.mqtt import publicar
 
 
-STATE_TOPIC = "homenetwork/supervisio/zfs/estat"
+STATE_TOPIC = "lagaliatic/dev/supervisio/zfs/estat"
 
 DEVICE = {
-    "identifiers": ["homenetwork_zfs"],
-    "name": "HomeNetwork - ZFS",
-    "manufacturer": "HomeNetwork",
+    "identifiers": ["lagaliatic_zfs"],
+    "name": "LagaliaTIC - ZFS",
+    "manufacturer": "LagaliaTIC",
     "model": "ZFS",
 }
 
 
 SENSORS = {
     "estat": {
-        "name": "Estat",
+        "name": "Estat legacy",
         "value_template": "{{ value_json.estat }}",
         "icon": "mdi:harddisk",
     },
@@ -120,27 +121,27 @@ SENSORS = {
 def publicar_discovery_zfs():
     """Publica MQTT Discovery dels sensors ZFS."""
 
-    for sensor_id, sensor in SENSORS.items():
+    for sensor_id, sensor in {**SENSORS, **sensors_comuns()}.items():
 
         payload = {
             **sensor,
 
             "unique_id":
-                f"homenetwork_zfs_{sensor_id}",
+                f"lagaliatic_zfs_{sensor_id}",
 
             "state_topic":
-                STATE_TOPIC,
-
-            "json_attributes_topic":
                 STATE_TOPIC,
 
             "device":
                 DEVICE,
         }
 
+        if sensor_id in SENSORS or "json_attributes_template" in sensor:
+            payload["json_attributes_topic"] = STATE_TOPIC
+
         topic = (
             "homeassistant/sensor/"
-            f"homenetwork_zfs_{sensor_id}/config"
+            f"lagaliatic_zfs_{sensor_id}/config"
         )
 
         publicar(topic, payload)

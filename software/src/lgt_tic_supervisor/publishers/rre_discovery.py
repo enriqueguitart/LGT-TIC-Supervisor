@@ -1,25 +1,26 @@
+from lgt_tic_supervisor.publishers.discovery_common import sensors_comuns
 from lgt_tic_supervisor.publishers.mqtt import publicar
 
 
-STATE_TOPIC = "homenetwork/supervisio/rre/estat"
+STATE_TOPIC = "lagaliatic/dev/supervisio/rre/estat"
 
 DEVICE = {
-    "identifiers": ["homenetwork_rre"],
-    "name": "HomeNetwork - RRE",
-    "manufacturer": "HomeNetwork",
+    "identifiers": ["lagaliatic_rre"],
+    "name": "LagaliaTIC - RRE",
+    "manufacturer": "LagaliaTIC",
     "model": "Repositori de Recuperació Extern",
 }
 
 
 SENSORS = {
     "estat": {
-        "name": "Estat",
+        "name": "Estat legacy",
         "value_template": "{{ value_json.estat }}",
         "icon": "mdi:backup-restore",
     },
 
     "incidencies": {
-        "name": "Incidències",
+        "name": "Incidències legacy",
         "value_template":
             "{{ value_json.incidencies | count }}",
         "json_attributes_template":
@@ -59,13 +60,13 @@ SENSORS = {
 def publicar_discovery_rre():
     """Publica MQTT Discovery dels sensors RRE."""
 
-    for sensor_id, sensor in SENSORS.items():
+    for sensor_id, sensor in {**SENSORS, **sensors_comuns()}.items():
 
         payload = {
             **sensor,
 
             "unique_id":
-                f"homenetwork_rre_{sensor_id}",
+                f"lagaliatic_rre_{sensor_id}",
 
             "state_topic":
                 STATE_TOPIC,
@@ -79,7 +80,7 @@ def publicar_discovery_rre():
 
         topic = (
             "homeassistant/sensor/"
-            f"homenetwork_rre_{sensor_id}/config"
+            f"lagaliatic_rre_{sensor_id}/config"
         )
 
         publicar(topic, payload)

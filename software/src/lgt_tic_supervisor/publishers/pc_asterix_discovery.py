@@ -1,12 +1,13 @@
+from lgt_tic_supervisor.publishers.discovery_common import sensors_comuns
 from lgt_tic_supervisor.publishers.mqtt import publicar
 
 
-STATE_TOPIC = "homenetwork/supervisio/pc-asterix/estat"
+STATE_TOPIC = "lagaliatic/dev/supervisio/pc-asterix/estat"
 
 DEVICE = {
-    "identifiers": ["homenetwork_pc_asterix"],
-    "name": "HomeNetwork - PC Asterix",
-    "manufacturer": "HomeNetwork",
+    "identifiers": ["lagaliatic_pc_asterix"],
+    "name": "LagaliaTIC - PC Asterix",
+    "manufacturer": "LagaliaTIC",
     "model": "PC Fedora",
 }
 
@@ -56,7 +57,7 @@ SENSORS = {
     },
 
     "estat": {
-        "name": "Estat",
+        "name": "Estat legacy",
         "value_template": "{{ value_json.estat }}",
         "icon": "mdi:desktop-tower",
     },
@@ -113,7 +114,7 @@ SENSORS = {
     },
 
     "incidencies": {
-        "name": "Incidències",
+        "name": "Incidències legacy",
         "value_template":
             "{{ value_json.incidencies | count }}",
         "json_attributes_template":
@@ -122,7 +123,7 @@ SENSORS = {
     },
 
     "detall_incidencies": {
-        "name": "Detall incidències",
+        "name": "Detall incidències legacy",
         "value_template": (
             "{% if value_json.incidencies | count == 0 %}"
             "Cap incidència"
@@ -143,13 +144,13 @@ SENSORS = {
 def publicar_discovery_pc_asterix():
     """Publica MQTT Discovery del PC Asterix."""
 
-    for sensor_id, sensor in SENSORS.items():
+    for sensor_id, sensor in {**SENSORS, **sensors_comuns()}.items():
 
         payload = {
             **sensor,
 
             "unique_id":
-                f"homenetwork_pc_asterix_{sensor_id}",
+                f"lagaliatic_pc_asterix_{sensor_id}",
 
             "state_topic":
                 STATE_TOPIC,
@@ -163,7 +164,7 @@ def publicar_discovery_pc_asterix():
 
         topic = (
             "homeassistant/sensor/"
-            f"homenetwork_pc_asterix_{sensor_id}/config"
+            f"lagaliatic_pc_asterix_{sensor_id}/config"
         )
 
         publicar(topic, payload)

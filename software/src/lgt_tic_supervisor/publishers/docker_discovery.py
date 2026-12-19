@@ -1,12 +1,13 @@
+from lgt_tic_supervisor.publishers.discovery_common import sensors_comuns
 from lgt_tic_supervisor.publishers.mqtt import publicar
 
 
-STATE_TOPIC = "homenetwork/supervisio/docker/estat"
+STATE_TOPIC = "lagaliatic/dev/supervisio/docker/estat"
 
 DEVICE = {
-    "identifiers": ["homenetwork_docker"],
-    "name": "HomeNetwork - Docker",
-    "manufacturer": "HomeNetwork",
+    "identifiers": ["lagaliatic_docker"],
+    "name": "LagaliaTIC - Docker",
+    "manufacturer": "LagaliaTIC",
     "model": "Docker Engine",
 }
 
@@ -16,7 +17,7 @@ def publicar_discovery_docker():
 
     sensors = {
         "estat": {
-            "name": "Estat",
+            "name": "Estat legacy",
             "value_template": "{{ value_json.estat }}",
             "icon": "mdi:docker",
         },
@@ -72,7 +73,7 @@ def publicar_discovery_docker():
         },
 
         "incidencies": {
-            "name": "Incidències",
+            "name": "Incidències legacy",
             "value_template":
                 "{{ value_json.incidencies | count }}",
             "json_attributes_template":
@@ -81,27 +82,27 @@ def publicar_discovery_docker():
         },
     }
 
-    for sensor_id, sensor in sensors.items():
+    for sensor_id, sensor in {**sensors, **sensors_comuns()}.items():
 
         payload = {
             **sensor,
 
             "unique_id":
-                f"homenetwork_docker_{sensor_id}",
+                f"lagaliatic_docker_{sensor_id}",
 
             "state_topic":
-                STATE_TOPIC,
-
-            "json_attributes_topic":
                 STATE_TOPIC,
 
             "device":
                 DEVICE,
         }
 
+        if sensor_id in sensors or "json_attributes_template" in sensor:
+            payload["json_attributes_topic"] = STATE_TOPIC
+
         topic = (
             "homeassistant/sensor/"
-            f"homenetwork_docker_{sensor_id}/config"
+            f"lagaliatic_docker_{sensor_id}/config"
         )
 
         publicar(topic, payload)

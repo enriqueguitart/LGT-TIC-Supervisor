@@ -1,10 +1,13 @@
 """Configuració MQTT del Supervisor LagaliaTIC."""
 
 import os
+import re
 
 
 DEV_TOPIC_BASE = "lagaliatic/dev/supervisio"
 DEV_CLIENT_ID = "lgt-tic-supervisor-dev"
+DEV_DISCOVERY_HOST = "192.168.10.20"
+DEV_DISCOVERY_PORT = 1883
 
 
 def obtenir_topic_base() -> str:
@@ -39,6 +42,13 @@ def obtenir_client_id() -> str:
     return client_id
 
 
+def validar_broker_discovery(host: str, port: int | str) -> None:
+    """Limita el Discovery al broker de HA-dev."""
+
+    if host.strip() != DEV_DISCOVERY_HOST or str(port).strip() != str(DEV_DISCOVERY_PORT):
+        raise RuntimeError("MQTT Discovery només autoritzat al broker de HA-dev")
+
+
 def discovery_habilitat() -> bool:
     """Comprova si es permet publicar MQTT Discovery."""
 
@@ -55,9 +65,14 @@ def discovery_habilitat() -> bool:
         raise RuntimeError("Valor MQTT_DISCOVERY_ENABLED no vàlid")
 
     if valor == "true":
-        raise RuntimeError("MQTT Discovery bloquejat durant la migració")
+        obtenir_topic_base()
+        obtenir_client_id()
+        validar_broker_discovery(
+            os.getenv("MQTT_HOST", ""),
+            os.getenv("MQTT_PORT", str(DEV_DISCOVERY_PORT)),
+        )
 
-    return False
+    return valor == "true"
 
 
 def construir_topic(sufix: str) -> str:
@@ -70,6 +85,12 @@ def validar_topic_publicacio(topic: str) -> None:
     """Impedeix publicacions fora de l'entorn de desenvolupament."""
 
     prefix = f"{obtenir_topic_base()}/"
+
+    if (
+        re.fullmatch(r"homeassistant/sensor/lagaliatic_[a-z0-9_]+/config", topic)
+        and discovery_habilitat()
+    ):
+        return
 
     if (
         not topic.startswith(prefix)

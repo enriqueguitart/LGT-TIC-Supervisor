@@ -1,15 +1,16 @@
+from lgt_tic_supervisor.publishers.discovery_common import sensors_comuns
 from lgt_tic_supervisor.publishers.mqtt import publicar
 
 
-STATE_TOPIC = "homenetwork/supervisio/estat"
-UPTIME_TOPIC = "homenetwork/supervisio/uptime"
+STATE_TOPIC = "lagaliatic/dev/supervisio/estat"
+UPTIME_TOPIC = "lagaliatic/dev/supervisio/uptime"
 
 
 DEVICE = {
-    "identifiers": ["homenetwork_supervisor"],
-    "name": "HomeNetwork - HN-Supervisor",
-    "manufacturer": "HomeNetwork",
-    "model": "HN-Supervisor",
+    "identifiers": ["lagaliatic_supervisor"],
+    "name": "LagaliaTIC - LGT-TIC-Supervisor",
+    "manufacturer": "LagaliaTIC",
+    "model": "LGT-TIC-Supervisor",
 }
 
 
@@ -17,7 +18,7 @@ def publicar_discovery_supervisor():
 
     sensors = {
         "estat": {
-            "name": "Estat",
+            "name": "Estat legacy",
             "value_template": "{{ value_json.estat }}",
             "json_attributes_topic": STATE_TOPIC,
             "json_attributes_template": "{{ {'timestamp': value_json.timestamp} | tojson }}",
@@ -36,21 +37,25 @@ def publicar_discovery_supervisor():
         },
     }
 
-    for sensor_id, sensor in sensors.items():
+    for sensor_id, sensor in {**sensors, **sensors_comuns("incidencies")}.items():
 
         payload = {
+            "state_topic": STATE_TOPIC,
             **sensor,
 
             "unique_id":
-                f"homenetwork_supervisor_{sensor_id}",
+                f"lagaliatic_supervisor_{sensor_id}",
 
             "device":
                 DEVICE,
         }
 
+        if "json_attributes_template" in sensor:
+            payload["json_attributes_topic"] = STATE_TOPIC
+
         topic = (
             "homeassistant/sensor/"
-            f"homenetwork_supervisor_{sensor_id}/config"
+            f"lagaliatic_supervisor_{sensor_id}/config"
         )
 
         publicar(topic, payload)

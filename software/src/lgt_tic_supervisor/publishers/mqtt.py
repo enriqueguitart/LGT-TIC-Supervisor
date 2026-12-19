@@ -14,6 +14,7 @@ from lgt_tic_supervisor.configuration.connections import (
 from lgt_tic_supervisor.configuration.mqtt import (
     construir_topic,
     obtenir_client_id,
+    validar_broker_discovery,
     validar_topic_publicacio,
 )
 
@@ -50,6 +51,9 @@ def publicar(topic, dades, retain=True):
     )
 
     config = obtenir_mqtt_publicacio()
+
+    if topic.startswith("homeassistant/"):
+        validar_broker_discovery(config.host, config.port)
 
     client = crear_client(config)
 

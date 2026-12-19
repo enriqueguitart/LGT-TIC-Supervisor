@@ -15,12 +15,12 @@ from lgt_tic_supervisor.publishers import (
 
 
 STATE_TOPIC_ESPERAT = (
-    "homenetwork/supervisio/pc-asterix/estat"
+    "lagaliatic/dev/supervisio/pc-asterix/estat"
 )
 
 PREFIX_DISCOVERY = (
     "homeassistant/sensor/"
-    "homenetwork_pc_asterix_"
+    "lagaliatic_pc_asterix_"
 )
 
 SENSORS_ESPERATS = (
@@ -50,9 +50,9 @@ SENSORS_AMB_ATRIBUTS = (
 )
 
 DEVICE_ESPERAT = {
-    "identifiers": ["homenetwork_pc_asterix"],
-    "name": "HomeNetwork - PC Asterix",
-    "manufacturer": "HomeNetwork",
+    "identifiers": ["lagaliatic_pc_asterix"],
+    "name": "LagaliaTIC - PC Asterix",
+    "manufacturer": "LagaliaTIC",
     "model": "PC Fedora",
 }
 
@@ -108,7 +108,7 @@ def test_identificadors_sensors():
     )
 
 
-def test_state_topic_legacy():
+def test_state_topic_desenvolupament():
     assert discovery.STATE_TOPIC == (
         STATE_TOPIC_ESPERAT
     )
@@ -149,13 +149,15 @@ def test_camps_obligatoris_sensor(identificador):
 def test_nombre_publicacions(
     publicacions_discovery,
 ):
-    assert publicacions_discovery.call_count == 13
+    assert publicacions_discovery.call_count == 17
 
 
 def test_topics_discovery(payloads_discovery):
     assert set(payloads_discovery) == {
         topic_sensor(sensor)
-        for sensor in SENSORS_ESPERATS
+        for sensor in SENSORS_ESPERATS + (
+            "severitat", "qualitat", "disponibilitat", "incidencies_comunes"
+        )
     }
 
 
@@ -172,7 +174,7 @@ def test_unique_id(
     ]
 
     assert payload["unique_id"] == (
-        f"homenetwork_pc_asterix_{identificador}"
+        f"lagaliatic_pc_asterix_{identificador}"
     )
 
 
@@ -430,6 +432,7 @@ def test_discovery_activacio_bloquejada(
         "MQTT_DISCOVERY_ENABLED",
         "true",
     )
+    monkeypatch.setenv("MQTT_HOST", "core-mosquitto")
 
     with pytest.raises(RuntimeError):
         discovery_habilitat()
@@ -452,6 +455,8 @@ def test_publicacio_discovery_bloquejada(
         "lagaliatic/dev/supervisio",
     )
 
+    monkeypatch.setenv("MQTT_DISCOVERY_ENABLED", "false")
+
     with pytest.raises(RuntimeError):
         validar_topic_publicacio(
             topic_sensor(identificador)
@@ -472,7 +477,7 @@ def test_publicacio_estat_legacy_bloquejada(
 
     with pytest.raises(RuntimeError):
         validar_topic_publicacio(
-            STATE_TOPIC_ESPERAT
+            "homenetwork/supervisio/pc-asterix/estat"
         )
 
 
