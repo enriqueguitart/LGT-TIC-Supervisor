@@ -43,7 +43,7 @@ def recollir_zpool_list():
                 "total_bytes": total,
                 "usats_bytes": usats,
                 "disponibles_bytes": disponibles,
-                "us_pct": round((usats / total) * 100, 1) if total else 0,
+                "us_pct": round((usats / total) * 100, 1) if total > 0 else None,
             },
             "estat": camps[9],
         }
@@ -99,30 +99,30 @@ def recollir_zfs():
         )
 
         pool["errors"] = {
-            "read": vdev_root.get("read_errors", 0),
-            "write": vdev_root.get("write_errors", 0),
-            "checksum": vdev_root.get("checksum_errors", 0),
+            "read": vdev_root.get("read_errors"),
+            "write": vdev_root.get("write_errors"),
+            "checksum": vdev_root.get("checksum_errors"),
         }
 
-        scan = status_pool.get("scan_stats", {})
+        pool["status_disponible"] = bool(status_pool)
+
+        scan = status_pool.get("scan_stats") or {}
 
         pool["scrub"] = {
             "funcio": scan.get("function"),
             "estat": scan.get("state"),
             "inici": scan.get("start_time"),
             "final": scan.get("end_time"),
-            "errors": scan.get("errors", 0),
+            "errors": scan.get("errors"),
             "bytes_examinats": scan.get(
                 "examined",
-                0,
             ),
             "bytes_reparats": scan.get(
                 "processed",
-                0,
             ),
         }
 
-        pool["vdevs"] = vdev_root.get("vdevs", {})
+        pool["vdevs"] = vdev_root.get("vdevs")
 
     return {
         "pools": pools,

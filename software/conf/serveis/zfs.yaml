@@ -9,8 +9,10 @@ metriques:
   capacitat:
     enabled: true
     unitat: "%"
-    avis: 80
-    critic: 90
+    low: 75
+    medium: 80
+    high: 85
+    critical: 90
 
   errors:
     enabled: true
@@ -26,4 +28,3 @@ metriques:
 
 administracio:
   enabled: true
-
