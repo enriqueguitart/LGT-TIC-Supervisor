@@ -44,3 +44,6 @@ id_ecdsa*
 # Fitxers generats
 dist/
 build/
+
+# Releases generades
+/releases/

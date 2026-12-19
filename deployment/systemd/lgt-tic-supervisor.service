@@ -1,0 +1,26 @@
+[Unit]
+Description=LagaliaTIC Infrastructure Supervisor (HA-dev)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=lgt-tic-supervisor
+Group=lgt-tic-supervisor
+WorkingDirectory=/opt/lagaliatic/current/supervisor
+Environment=LGT_TIC_SUPERVISOR_ENV_FILE=/etc/lagaliatic/supervisor/credentials.env
+Environment=LGT_TIC_SUPERVISOR_CONFIG_DIR=/etc/lagaliatic/supervisor/conf
+Environment=MQTT_HOST=192.168.10.20
+Environment=MQTT_PORT=1883
+Environment=MQTT_TOPIC_BASE=lagaliatic/dev/supervisio
+Environment=MQTT_CLIENT_ID=lgt-tic-supervisor-dev
+Environment=MQTT_DISCOVERY_ENABLED=false
+ExecStart=/opt/lagaliatic/current/supervisor/.venv/bin/lgt-tic-supervisor
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
